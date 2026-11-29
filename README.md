@@ -40,6 +40,11 @@ An attendance tracker app initially made for my own use — but why not share it
 - [shared_preferences](https://pub.dev/packages/shared_preferences) — local storage
 - [intl](https://pub.dev/packages/intl) — date formatting
 
+## Credits & Licenses
+
+- **Lexend** — Designed by Bonnie Shaver-Troup, Thomas Jockin, Santiago Orozco, Héctor Gómez, and Superunion. Licensed under the SIL Open Font License, Version 1.1.
+- **Figtree** — Designed by Erik D. Kennedy (`https://github.com/erikdkennedy/figtree`). Licensed under the SIL Open Font License, Version 1.1.
+
 ## License
 
 This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.

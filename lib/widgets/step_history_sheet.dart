@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../providers/calculator_provider.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 import 'claude_badge.dart';
 
 class StepHistorySheet extends StatelessWidget {
@@ -23,17 +23,17 @@ class StepHistorySheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
     final steps = provider.steps;
 
     return Container(
       height: MediaQuery.of(context).size.height * 0.72,
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        color: palette.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          color: palette.border,
           width: 1,
         ),
       ),
@@ -45,7 +45,7 @@ class StepHistorySheet extends StatelessWidget {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              color: palette.border,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -62,10 +62,10 @@ class StepHistorySheet extends StatelessWidget {
                       Text(
                         '150-Step Audit Tape',
                         style: TextStyle(
-                          fontFamily: 'serif',
+                          fontFamily: 'Lexend',
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -73,7 +73,7 @@ class StepHistorySheet extends StatelessWidget {
                         '${steps.length} of ${provider.config.maxSteps} steps recorded',
                         style: TextStyle(
                           fontSize: 12,
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ],
@@ -118,7 +118,7 @@ class StepHistorySheet extends StatelessWidget {
                         Icon(
                           Icons.history_toggle_off,
                           size: 48,
-                          color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                          color: palette.textMuted,
                         ),
                         const SizedBox(height: 12),
                         Text(
@@ -126,7 +126,7 @@ class StepHistorySheet extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                            color: palette.textMuted,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -134,7 +134,7 @@ class StepHistorySheet extends StatelessWidget {
                           'Perform calculations to log up to 150 steps',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                            color: palette.textMuted,
                           ),
                         ),
                       ],
@@ -153,12 +153,10 @@ class StepHistorySheet extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: isCurrentReview
                               ? primary.withOpacity(0.12)
-                              : (isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle),
+                              : palette.surfaceSubtle,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isCurrentReview
-                                ? primary
-                                : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                            color: isCurrentReview ? primary : palette.border,
                             width: isCurrentReview ? 1.5 : 1,
                           ),
                         ),
@@ -168,18 +166,16 @@ class StepHistorySheet extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
-                                color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+                                color: palette.surface,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-                                ),
+                                border: Border.all(color: palette.border),
                               ),
                               child: Text(
                                 '#${step.stepNumber.toString().padLeft(2, '0')}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                                  color: palette.textSecondary,
                                 ),
                               ),
                             ),
@@ -201,7 +197,7 @@ class StepHistorySheet extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w600,
-                                color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                                color: palette.textPrimary,
                               ),
                             ),
 
@@ -220,12 +216,12 @@ class StepHistorySheet extends StatelessWidget {
                                   ),
                                 ),
                                 if (step.isConstant)
-                                  const Text(
+                                  Text(
                                     'Constant (K)',
                                     style: TextStyle(
                                       fontSize: 9,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.irisPastel,
+                                      color: primary,
                                     ),
                                   ),
                               ],
@@ -238,7 +234,7 @@ class StepHistorySheet extends StatelessWidget {
                               icon: Icon(
                                 Icons.more_vert,
                                 size: 18,
-                                color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                                color: palette.textMuted,
                               ),
                               onSelected: (val) {
                                 if (val == 'jump') {
@@ -261,13 +257,13 @@ class StepHistorySheet extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'correct',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.edit, size: 16, color: AppColors.amber),
-                                      SizedBox(width: 8),
-                                      Text('Correct & Recalculate'),
+                                      Icon(Icons.edit, size: 16, color: palette.holiday),
+                                      const SizedBox(width: 8),
+                                      const Text('Correct & Recalculate'),
                                     ],
                                   ),
                                 ),

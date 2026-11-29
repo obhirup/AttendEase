@@ -4,6 +4,8 @@ import '../models/timetable.dart';
 import '../models/attendance_record.dart';
 import '../models/holiday.dart';
 import '../models/app_settings.dart';
+import '../models/subject.dart';
+import '../models/teacher.dart';
 
 class BackupData {
   final String version;
@@ -12,6 +14,8 @@ class BackupData {
   final List<AttendanceRecord> attendanceRecords;
   final List<Holiday> holidays;
   final AppSettings settings;
+  final List<SubjectModel> subjects;
+  final List<TeacherModel> teachers;
 
   BackupData({
     required this.version,
@@ -20,6 +24,8 @@ class BackupData {
     required this.attendanceRecords,
     required this.holidays,
     required this.settings,
+    this.subjects = const [],
+    this.teachers = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -29,6 +35,8 @@ class BackupData {
     'attendanceRecords': attendanceRecords.map((r) => r.toJson()).toList(),
     'holidays': holidays.map((h) => h.toJson()).toList(),
     'settings': settings.toJson(),
+    'subjects': subjects.map((s) => s.toJson()).toList(),
+    'teachers': teachers.map((t) => t.toJson()).toList(),
   };
 
   factory BackupData.fromJson(Map<String, dynamic> json) {
@@ -50,6 +58,14 @@ class BackupData {
       settings: json['settings'] != null
           ? AppSettings.fromJson(json['settings'] as Map<String, dynamic>)
           : const AppSettings(),
+      subjects: (json['subjects'] as List<dynamic>?)
+              ?.map((e) => SubjectModel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      teachers: (json['teachers'] as List<dynamic>?)
+              ?.map((e) => TeacherModel.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
     );
   }
 }
@@ -60,14 +76,18 @@ class BackupService {
     required List<AttendanceRecord> attendanceRecords,
     required List<Holiday> holidays,
     required AppSettings settings,
+    List<SubjectModel> subjects = const [],
+    List<TeacherModel> teachers = const [],
   }) {
     final backup = BackupData(
-      version: '1.0.0',
+      version: '1.1.0',
       exportedAt: DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now()),
       timetables: timetables,
       attendanceRecords: attendanceRecords,
       holidays: holidays,
       settings: settings,
+      subjects: subjects,
+      teachers: teachers,
     );
     const encoder = JsonEncoder.withIndent('  ');
     return encoder.convert(backup.toJson());

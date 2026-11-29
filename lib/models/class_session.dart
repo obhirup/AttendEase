@@ -1,6 +1,9 @@
 class ClassSession {
   final String id;
   final String subject;
+  final String? subjectId;
+  final String? teacherId;
+  final String? teacherName;
   final String room;
   final int dayOfWeek; // 1 = Monday, 7 = Sunday
   final int startHour;
@@ -13,6 +16,9 @@ class ClassSession {
   const ClassSession({
     required this.id,
     required this.subject,
+    this.subjectId,
+    this.teacherId,
+    this.teacherName,
     this.room = '',
     required this.dayOfWeek,
     required this.startHour,
@@ -45,6 +51,9 @@ class ClassSession {
   Map<String, dynamic> toJson() => {
     'id': id,
     'subject': subject,
+    'subjectId': subjectId,
+    'teacherId': teacherId,
+    'teacherName': teacherName,
     'room': room,
     'dayOfWeek': dayOfWeek,
     'startHour': startHour,
@@ -58,6 +67,9 @@ class ClassSession {
   factory ClassSession.fromJson(Map<String, dynamic> json) => ClassSession(
     id: json['id'] as String,
     subject: json['subject'] as String? ?? 'Untitled Class',
+    subjectId: json['subjectId'] as String?,
+    teacherId: json['teacherId'] as String?,
+    teacherName: json['teacherName'] as String?,
     room: json['room'] as String? ?? '',
     dayOfWeek: json['dayOfWeek'] as int? ?? 1,
     startHour: json['startHour'] as int? ?? 9,
@@ -71,6 +83,12 @@ class ClassSession {
   ClassSession copyWith({
     String? id,
     String? subject,
+    String? subjectId,
+    bool clearSubjectId = false,
+    String? teacherId,
+    bool clearTeacherId = false,
+    String? teacherName,
+    bool clearTeacherName = false,
     String? room,
     int? dayOfWeek,
     int? startHour,
@@ -83,6 +101,9 @@ class ClassSession {
     return ClassSession(
       id: id ?? this.id,
       subject: subject ?? this.subject,
+      subjectId: clearSubjectId ? null : (subjectId ?? this.subjectId),
+      teacherId: clearTeacherId ? null : (teacherId ?? this.teacherId),
+      teacherName: clearTeacherName ? null : (teacherName ?? this.teacherName),
       room: room ?? this.room,
       dayOfWeek: dayOfWeek ?? this.dayOfWeek,
       startHour: startHour ?? this.startHour,

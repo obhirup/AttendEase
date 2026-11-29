@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 class AttendanceProgressRing extends StatelessWidget {
   final double percentage; // 0 to 100
@@ -13,7 +13,7 @@ class AttendanceProgressRing extends StatelessWidget {
     super.key,
     required this.percentage,
     required this.minimumRequired,
-    this.size = 130,
+    this.size = 150,
     this.strokeWidth = 10,
     this.subtitle,
   });
@@ -22,16 +22,21 @@ class AttendanceProgressRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryThemeColor = Theme.of(context).colorScheme.primary;
 
-    // Highlight in bold red if below par
-    final activeColor = isBelowPar ? AppColors.alertRed : primaryThemeColor;
-    final trackColor = isDark
-        ? (isBelowPar ? AppColors.alertRedBgDark : AppColors.darkBorder)
-        : (isBelowPar ? AppColors.alertRedBg : AppColors.lightSurfaceSubtle);
+    // Highlight in bold alert color if below par (monochrome in Focus mode)
+    final activeColor = isBelowPar ? palette.alert : palette.accent;
+    final trackColor = isBelowPar
+        ? palette.alertBg
+        : (isDark ? palette.border : palette.surfaceSubtle);
 
     final clampedPct = percentage.clamp(0.0, 100.0);
+    final targetProgress = clampedPct / 100.0;
+    final innerHorizontalPadding = strokeWidth + (size * 0.08);
+    final innerGap = size < 130 ? 2.0 : 4.0;
+    final subtitleFontSize = math.max(9.0, size * 0.085);
+    final ringDuration = palette.animDuration(const Duration(milliseconds: 550));
 
     return SizedBox(
       width: size,
@@ -39,42 +44,60 @@ class AttendanceProgressRing extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Circular Progress Track & Fill
-          CustomPaint(
-            size: Size(size, size),
-            painter: _RingPainter(
-              progress: clampedPct / 100.0,
-              trackColor: trackColor,
-              progressColor: activeColor,
-              strokeWidth: strokeWidth,
+          // Circular Progress Track & Fill with smooth sweep
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(
+              begin: palette.animationsEnabled ? 0.0 : targetProgress,
+              end: targetProgress,
             ),
+            duration: ringDuration,
+            curve: Curves.easeOutCubic,
+            builder: (context, animatedProgress, _) {
+              return CustomPaint(
+                size: Size(size, size),
+                painter: _RingPainter(
+                  progress: animatedProgress,
+                  trackColor: trackColor,
+                  progressColor: activeColor,
+                  strokeWidth: strokeWidth,
+                ),
+              );
+            },
           ),
-          // Center Text
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '${clampedPct.toStringAsFixed(1)}%',
-                style: TextStyle(
-                  fontFamily: 'sans-serif',
-                  fontSize: size * 0.22,
-                  fontWeight: FontWeight.w800,
-                  color: isBelowPar ? AppColors.alertRed : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
-                  letterSpacing: -0.5,
-                ),
-              ),
-              if (subtitle != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  subtitle!,
-                  style: TextStyle(
-                    fontSize: size * 0.09,
-                    fontWeight: FontWeight.w600,
-                    color: isBelowPar ? AppColors.alertRed : (isDark ? AppColors.darkTextMuted : AppColors.lightTextSecondary),
+          // Center Text with generous inner breathing room
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: innerHorizontalPadding),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${clampedPct.toStringAsFixed(1)}%',
+                    style: TextStyle(
+                      fontFamily: 'Lexend',
+                      fontSize: size * 0.195,
+                      fontWeight: FontWeight.w700,
+                      color: isBelowPar ? palette.alert : palette.textPrimary,
+                      letterSpacing: -0.5,
+                    ),
                   ),
-                ),
-              ],
-            ],
+                  if (subtitle != null) ...[
+                    SizedBox(height: innerGap),
+                    Text(
+                      subtitle!,
+                      style: TextStyle(
+                        fontSize: subtitleFontSize,
+                        fontWeight: FontWeight.w600,
+                        color: isBelowPar
+                            ? palette.alert
+                            : (isDark ? palette.textMuted : palette.textSecondary),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -134,6 +157,7 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(covariant _RingPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.progressColor != progressColor ||
-        oldDelegate.trackColor != trackColor;
+        oldDelegate.trackColor != trackColor ||
+        oldDelegate.strokeWidth != strokeWidth;
   }
 }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/calculation_step.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 import 'claude_badge.dart';
 
 class CalculatorDisplay extends StatelessWidget {
@@ -43,13 +43,12 @@ class CalculatorDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final primary = palette.accent;
 
-    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final border = isCorrectMode
-        ? AppColors.amber
-        : (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+    final bg = palette.surface;
+    final border = isCorrectMode ? palette.holiday : palette.border;
 
     // Format display string with commas if standard number
     final formattedMain = _formatDisplayString(displayValue);
@@ -64,13 +63,15 @@ class CalculatorDisplay extends StatelessWidget {
           color: border,
           width: isCorrectMode ? 2 : 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.25 : 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: (palette.amoledMode || palette.focusMode)
+            ? const []
+            : [
+                BoxShadow(
+                  color: Colors.black.withOpacity(isDark ? 0.25 : 0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,7 +84,7 @@ class CalculatorDisplay extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+                  color: palette.surfaceSubtle,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
@@ -91,7 +92,7 @@ class CalculatorDisplay extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                    color: palette.textMuted,
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -141,11 +142,11 @@ class CalculatorDisplay extends StatelessWidget {
                 spacing: 4,
                 children: [
                   if (isCorrectMode)
-                    const ClaudeBadge(
+                    ClaudeBadge(
                       label: 'CRT',
-                      color: AppColors.amber,
+                      color: palette.holiday,
                       fontSize: 10,
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     ),
                   if (isReviewMode)
                     ClaudeBadge(
@@ -155,32 +156,32 @@ class CalculatorDisplay extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     ),
                   if (hasMemory)
-                    const ClaudeBadge(
+                    ClaudeBadge(
                       label: 'M',
-                      color: AppColors.emerald,
+                      color: palette.present,
                       fontSize: 10,
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     ),
                   if (hasGrandTotal)
-                    const ClaudeBadge(
+                    ClaudeBadge(
                       label: 'GT',
-                      color: AppColors.skyBlue,
+                      color: palette.focusMode ? palette.textSecondary : const Color(0xFF38BDF8),
                       fontSize: 10,
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     ),
                   if (isConstantActive)
-                    const ClaudeBadge(
+                    ClaudeBadge(
                       label: 'K',
-                      color: AppColors.irisPastel,
+                      color: primary,
                       fontSize: 10,
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     ),
                   if (isTaxRateSetMode)
-                    const ClaudeBadge(
+                    ClaudeBadge(
                       label: 'SET RATE',
-                      color: AppColors.alertRed,
+                      color: palette.alert,
                       fontSize: 10,
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     ),
                 ],
               ),
@@ -193,7 +194,7 @@ class CalculatorDisplay extends StatelessWidget {
           Container(
             height: 22,
             alignment: Alignment.centerRight,
-            child: _buildSubDisplayText(isDark, primary),
+            child: _buildSubDisplayText(palette, primary),
           ),
 
           const SizedBox(height: 4),
@@ -229,9 +230,7 @@ class CalculatorDisplay extends StatelessWidget {
                       fontSize: 44,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1.0,
-                      color: isError
-                          ? AppColors.alertRed
-                          : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+                      color: isError ? palette.alert : palette.textPrimary,
                     ),
                   ),
                 ),
@@ -242,17 +241,17 @@ class CalculatorDisplay extends StatelessWidget {
           // CRT Mode Helper instruction
           if (isCorrectMode) ...[
             const SizedBox(height: 4),
-            const Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Icon(Icons.edit_note, size: 14, color: AppColors.amber),
-                SizedBox(width: 4),
+                Icon(Icons.edit_note, size: 14, color: palette.holiday),
+                const SizedBox(width: 4),
                 Text(
                   'Editing step. Enter new number & tap CORRECT to apply',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.amber,
+                    color: palette.holiday,
                   ),
                 ),
               ],
@@ -263,16 +262,16 @@ class CalculatorDisplay extends StatelessWidget {
     );
   }
 
-  Widget _buildSubDisplayText(bool isDark, Color primary) {
-    final textMuted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+  Widget _buildSubDisplayText(AppPalette palette, Color primary) {
+    final textMuted = palette.textMuted;
 
     if (isTaxRateSetMode) {
       return Text(
         'Programming Tax Rate (Currently: $taxRate%)',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,
-          color: AppColors.alertRed,
+          color: palette.alert,
         ),
       );
     }
@@ -280,7 +279,7 @@ class CalculatorDisplay extends StatelessWidget {
     if (isReviewMode && currentStep != null) {
       final s = currentStep!;
       return Text(
-        'Step ${s.stepNumber}: ${s.operator} ${s.inputDisplay}  ➔  Result: ${s.resultDisplay}',
+        'Step ${s.stepNumber}: ${s.operator} ${s.inputDisplay}  ->  Result: ${s.resultDisplay}',
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,

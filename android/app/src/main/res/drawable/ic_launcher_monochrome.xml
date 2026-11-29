@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pure solid #FF000000 paths on transparent 108dp canvas within 52dp optical zone [28..80]. -->
+    <!-- Outer rounded-square frame (CW outer, CCW inner cutout so both nonZero & evenOdd fill cleanly). -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M43,28 H65 A15,15 0 0 1 80,43 V65 A15,15 0 0 1 65,80 H43 A15,15 0 0 1 28,65 V43 A15,15 0 0 1 43,28 Z M43,32.6 A10.4,10.4 0 0 0 32.6,43 V65 A10.4,10.4 0 0 0 43,75.4 H65 A10.4,10.4 0 0 0 75.4,65 V43 A10.4,10.4 0 0 0 65,32.6 H43 Z" />
+    <!-- Top-left 4-point sparkle badge emblem. -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M41.4,36.70 Q41.95,40.85 46.10,41.4 Q41.95,41.95 41.4,46.10 Q40.85,41.95 36.70,41.4 Q40.85,40.85 41.4,36.70 Z" />
+    <!-- Solid stroke-free checkmark path with rounded caps and join. -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M43.55,53.95 L49.85,60.25 L64.31,43.60 A2.9,2.9 0 0 1 68.69,47.40 L52.19,66.40 A2.9,2.9 0 0 1 47.95,66.55 L39.45,58.05 A2.9,2.9 0 0 1 43.55,53.95 Z" />
+</vector>

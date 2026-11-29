@@ -3,9 +3,10 @@ import 'package:provider/provider.dart';
 import '../models/app_settings.dart';
 import '../models/calculator_config.dart';
 import '../providers/calculator_provider.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 import '../widgets/calculator_display.dart';
 import '../widgets/calculator_keypad.dart';
+import '../widgets/gradient_app_bar.dart';
 import '../widgets/selector_switches.dart';
 import '../widgets/step_history_sheet.dart';
 import '../widgets/tax_rate_dialog.dart';
@@ -17,10 +18,11 @@ class CalculatorScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<CalculatorProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: GradientAppBar(
         titleSpacing: 12,
         title: FittedBox(
           fit: BoxFit.scaleDown,
@@ -30,7 +32,7 @@ class CalculatorScreen extends StatelessWidget {
               value: provider.activeModel,
               isDense: true,
               icon: Icon(Icons.arrow_drop_down, color: primary),
-              dropdownColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+              dropdownColor: palette.surface,
               borderRadius: BorderRadius.circular(16),
             onChanged: (newModel) {
               if (newModel != null) {
@@ -56,10 +58,10 @@ class CalculatorScreen extends StatelessWidget {
                     Text(
                       model.displayName,
                       style: TextStyle(
-                        fontFamily: 'serif',
+                        fontFamily: 'Lexend',
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
                   ],
@@ -126,7 +128,7 @@ class CalculatorScreen extends StatelessWidget {
                         width: 14,
                         height: 14,
                         decoration: BoxDecoration(
-                          color: opt.color,
+                          color: palette.focusMode ? palette.accent : opt.color,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -204,7 +206,7 @@ class CalculatorScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                      color: palette.textMuted,
                       letterSpacing: 0.3,
                     ),
                   ),

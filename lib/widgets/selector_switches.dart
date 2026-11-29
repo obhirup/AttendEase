@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/calculator_enums.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 class SelectorSwitches extends StatelessWidget {
   final RoundingMode currentRounding;
@@ -18,18 +18,15 @@ class SelectorSwitches extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          width: 1,
-        ),
+        border: Border.all(color: palette.border, width: 1),
       ),
       child: Row(
         children: [
@@ -44,7 +41,7 @@ class SelectorSwitches extends StatelessWidget {
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.5,
-                  color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                  color: palette.textMuted,
                 ),
               ),
               const SizedBox(height: 4),
@@ -73,9 +70,7 @@ class SelectorSwitches extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                          color: isSelected
-                              ? primary
-                              : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+                          color: isSelected ? primary : palette.textSecondary,
                         ),
                       ),
                     ),
@@ -85,11 +80,7 @@ class SelectorSwitches extends StatelessWidget {
             ],
           ),
           const Spacer(),
-          Container(
-            height: 28,
-            width: 1,
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          ),
+          Container(height: 28, width: 1, color: palette.border),
           const Spacer(),
           // Decimal Places Selector
           Column(
@@ -102,7 +93,7 @@ class SelectorSwitches extends StatelessWidget {
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.5,
-                  color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                  color: palette.textMuted,
                 ),
               ),
               const SizedBox(height: 4),
@@ -133,9 +124,7 @@ class SelectorSwitches extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                            color: isSelected
-                                ? primary
-                                : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+                            color: isSelected ? primary : palette.textSecondary,
                           ),
                         ),
                       ),

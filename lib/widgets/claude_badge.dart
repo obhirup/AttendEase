@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../models/attendance_record.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 class ClaudeBadge extends StatelessWidget {
   final String label;
-  final Color color;
+  final Color? color;
+  final AttendanceStatus? _status;
+  final bool _isAlert;
   final Color? textColor;
   final IconData? icon;
   final double fontSize;
@@ -13,56 +15,80 @@ class ClaudeBadge extends StatelessWidget {
   const ClaudeBadge({
     super.key,
     required this.label,
-    required this.color,
+    required Color this.color,
     this.textColor,
     this.icon,
     this.fontSize = 12,
     this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-  });
+  })  : _status = null,
+        _isAlert = false;
+
+  const ClaudeBadge._semantic({
+    required this.label,
+    AttendanceStatus? status,
+    bool isAlert = false,
+    this.icon,
+  })  : color = null,
+        _status = status,
+        _isAlert = isAlert,
+        textColor = null,
+        fontSize = 12,
+        padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 4);
 
   factory ClaudeBadge.fromStatus(AttendanceStatus status) {
     switch (status) {
       case AttendanceStatus.present:
-        return const ClaudeBadge(
+        return const ClaudeBadge._semantic(
           label: 'Present',
-          color: AppColors.present,
+          status: AttendanceStatus.present,
           icon: Icons.check_circle_outline,
         );
       case AttendanceStatus.late:
-        return const ClaudeBadge(
+        return const ClaudeBadge._semantic(
           label: 'Late',
-          color: AppColors.late,
+          status: AttendanceStatus.late,
           icon: Icons.access_time,
         );
       case AttendanceStatus.absent:
-        return const ClaudeBadge(
+        return const ClaudeBadge._semantic(
           label: 'Absent',
-          color: AppColors.absent,
+          status: AttendanceStatus.absent,
           icon: Icons.highlight_off,
         );
       case AttendanceStatus.notMarked:
-        return const ClaudeBadge(
+        return const ClaudeBadge._semantic(
           label: 'Pending',
-          color: AppColors.lightTextMuted,
+          status: AttendanceStatus.notMarked,
           icon: Icons.radio_button_unchecked,
         );
     }
   }
 
   factory ClaudeBadge.alert({required String text}) {
-    return ClaudeBadge(
+    return ClaudeBadge._semantic(
       label: text,
-      color: AppColors.alertRed,
+      isAlert: true,
       icon: Icons.warning_amber_rounded,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = color.withOpacity(isDark ? 0.18 : 0.12);
-    final border = color.withOpacity(0.35);
-    final textCol = textColor ?? (isDark ? color.withOpacity(0.95) : color);
+    final resolvedColor = color ??
+        (_isAlert
+            ? palette.alert
+            : switch (_status) {
+                AttendanceStatus.present => palette.present,
+                AttendanceStatus.late => palette.late,
+                AttendanceStatus.absent => palette.absent,
+                AttendanceStatus.notMarked || null => palette.textMuted,
+              });
+    final bg = resolvedColor.withOpacity(isDark ? 0.18 : 0.12);
+    final border = resolvedColor.withOpacity(0.35);
+    final textCol =
+        textColor ?? (isDark ? resolvedColor.withOpacity(0.95) : resolvedColor);
 
     return Container(
       padding: padding,

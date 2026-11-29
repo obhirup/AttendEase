@@ -6,10 +6,14 @@ import '../../providers/timetable_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../models/attendance_record.dart';
 import '../../models/class_session.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/claude_theme.dart';
+import '../../widgets/attendance_heatmap.dart';
 import '../../widgets/claude_card.dart';
 import '../../widgets/claude_badge.dart';
+import '../../widgets/gradient_app_bar.dart';
 import 'log_edit_dialog.dart';
+
+enum _HistoryViewMode { list, heatmap, calendar }
 
 class PastEntriesScreen extends StatefulWidget {
   const PastEntriesScreen({super.key});
@@ -19,23 +23,31 @@ class PastEntriesScreen extends StatefulWidget {
 }
 
 class _PastEntriesScreenState extends State<PastEntriesScreen> {
-  bool _isCalendarView = false;
+  _HistoryViewMode _viewMode = _HistoryViewMode.list;
   String _selectedSubjectFilter = 'All';
   AttendanceStatus? _selectedStatusFilter;
   DateTime _calendarMonth = DateTime.now();
   DateTime? _selectedCalendarDate;
+  DateTime? _selectedHeatmapDate;
 
   @override
   Widget build(BuildContext context) {
     final attendance = context.watch<AttendanceProvider>();
     final timetable = context.watch<TimetableProvider>();
     final settings = context.watch<SettingsProvider>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
 
     final allRecords = attendance.records.where((r) => r.isConducted).toList();
     // Sort descending by date
     allRecords.sort((a, b) => b.date.compareTo(a.date));
+
+    final usePoints = settings.usePointsSystem;
+    AttendanceStatus effectiveStatus(AttendanceRecord r) =>
+        (!usePoints && r.status == AttendanceStatus.late) ? AttendanceStatus.present : r.status;
+
+    final effectiveStatusFilter = (!usePoints && _selectedStatusFilter == AttendanceStatus.late)
+        ? null
+        : _selectedStatusFilter;
 
     // Filter by subject
     var filteredRecords = allRecords;
@@ -43,23 +55,29 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
       filteredRecords = filteredRecords.where((r) => r.subject == _selectedSubjectFilter).toList();
     }
     // Filter by status
-    if (_selectedStatusFilter != null) {
-      filteredRecords = filteredRecords.where((r) => r.status == _selectedStatusFilter).toList();
+    if (effectiveStatusFilter != null) {
+      filteredRecords = filteredRecords
+          .where((r) => effectiveStatus(r) == effectiveStatusFilter)
+          .toList();
     }
 
     final uniqueSubjects = ['All', ...allRecords.map((r) => r.subject).toSet().toList()..sort()];
+    final isCalendar = _viewMode == _HistoryViewMode.calendar;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Past Attendance Entries'),
+      appBar: GradientAppBar(
+        title: const Text(
+          'Attendance History',
+          style: TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700),
+        ),
         actions: [
           // Switch between List and Calendar View
           IconButton(
-            tooltip: _isCalendarView ? 'Switch to List View' : 'Switch to Calendar View',
-            icon: Icon(_isCalendarView ? Icons.view_list_rounded : Icons.calendar_month_rounded),
+            tooltip: isCalendar ? 'Switch to List View' : 'Switch to Calendar View',
+            icon: Icon(isCalendar ? Icons.view_list_rounded : Icons.calendar_month_rounded),
             onPressed: () {
               setState(() {
-                _isCalendarView = !_isCalendarView;
+                _viewMode = isCalendar ? _HistoryViewMode.list : _HistoryViewMode.calendar;
               });
             },
           ),
@@ -67,101 +85,286 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
       ),
       body: Column(
         children: [
-          // Quick Filter Bar
+          // Organized 2-row filter header with clean 1px bottom separation
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  // View mode chip
-                  ChoiceChip(
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_isCalendarView ? Icons.calendar_month : Icons.list, size: 16),
-                        const SizedBox(width: 4),
-                        Text(_isCalendarView ? 'Calendar' : 'List'),
-                      ],
-                    ),
-                    selected: true,
-                    selectedColor: primary.withOpacity(0.2),
-                    onSelected: (_) {
-                      setState(() => _isCalendarView = !_isCalendarView);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-
-                  // Subject dropdown filter
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isDark ? Colors.white.withOpacity(0.24) : AppColors.lightBorder,
-                        width: 1,
-                      ),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: uniqueSubjects.contains(_selectedSubjectFilter) ? _selectedSubjectFilter : 'All',
-                        isDense: true,
-                        dropdownColor: isDark ? AppColors.darkCard : AppColors.lightCard,
-                        borderRadius: BorderRadius.circular(16),
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                        ),
-                        items: uniqueSubjects.map((s) {
-                          return DropdownMenuItem(value: s, child: Text(s));
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _selectedSubjectFilter = val);
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-
-                  // Status filter chips
-                  ...[
-                    AttendanceStatus.present,
-                    AttendanceStatus.late,
-                    AttendanceStatus.absent,
-                  ].map((st) {
-                    final isSel = _selectedStatusFilter == st;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: Text(st.label),
-                        selected: isSel,
-                        selectedColor: primary.withOpacity(0.2),
-                        onSelected: (selected) {
-                          setState(() {
-                            _selectedStatusFilter = selected ? st : null;
-                          });
-                        },
-                        labelStyle: TextStyle(
-                          fontSize: 12,
-                          fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                    );
-                  }),
-                ],
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: palette.border.withOpacity(0.55),
+                  width: 1,
+                ),
               ),
             ),
-          ),
-          const Divider(height: 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Row 1: View Mode toggle on left + Subject Dropdown on right
+                Row(
+                  children: [
+                    _buildViewModeChip(
+                      mode: _HistoryViewMode.list,
+                      icon: Icons.view_list_rounded,
+                      label: 'List',
+                      palette: palette,
+                    ),
+                    const SizedBox(width: 8),
+                    _buildViewModeChip(
+                      mode: _HistoryViewMode.heatmap,
+                      icon: Icons.grid_view_rounded,
+                      label: 'Heatmap',
+                      palette: palette,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 190),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: palette.border,
+                                width: 1,
+                              ),
+                            ),
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                value: uniqueSubjects.contains(_selectedSubjectFilter)
+                                    ? _selectedSubjectFilter
+                                    : 'All',
+                                isDense: true,
+                                isExpanded: true,
+                                dropdownColor: palette.surface,
+                                borderRadius: BorderRadius.circular(16),
+                                icon: const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textPrimary,
+                                ),
+                                items: uniqueSubjects.map((s) {
+                                  return DropdownMenuItem(
+                                    value: s,
+                                    child: Text(
+                                      s == 'All' ? 'All Subjects' : s,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  );
+                                }).toList(),
+                                onChanged: (val) {
+                                  if (val != null) {
+                                    setState(() => _selectedSubjectFilter = val);
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
 
-          // Content: Calendar or List View
-          Expanded(
-            child: _isCalendarView
-                ? _buildCalendarView(context, attendance, timetable, settings)
-                : _buildListView(context, filteredRecords, attendance, timetable, settings),
+                // Row 2: Status filter row in List mode
+                if (_viewMode == _HistoryViewMode.list) ...[
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _buildStatusFilterChip(
+                          label: 'All',
+                          isSelected: effectiveStatusFilter == null,
+                          palette: palette,
+                          onSelected: (_) {
+                            setState(() => _selectedStatusFilter = null);
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        ...[
+                          AttendanceStatus.present,
+                          if (usePoints) AttendanceStatus.late,
+                          AttendanceStatus.absent,
+                        ].map((st) {
+                          final isSel = effectiveStatusFilter == st;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _buildStatusFilterChip(
+                              label: st.label,
+                              isSelected: isSel,
+                              palette: palette,
+                              onSelected: (selected) {
+                                setState(() {
+                                  _selectedStatusFilter = selected ? st : null;
+                                });
+                              },
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
+
+          // Content: Calendar, Heatmap, or List View
+          Expanded(
+            child: _buildActiveView(context, filteredRecords, attendance, timetable, settings),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildViewModeChip({
+    required _HistoryViewMode mode,
+    required IconData icon,
+    required String label,
+    required AppPalette palette,
+  }) {
+    final primary = palette.accent;
+    final isSelected = _viewMode == mode;
+    return ChoiceChip(
+      showCheckmark: false,
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: isSelected ? primary : palette.textSecondary,
+          ),
+          const SizedBox(width: 4),
+          Text(label),
+        ],
+      ),
+      selected: isSelected,
+      selectedColor: primary.withOpacity(0.18),
+      side: BorderSide(
+        color: isSelected ? primary : palette.border,
+      ),
+      labelStyle: TextStyle(
+        fontSize: 12.5,
+        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+        color: isSelected ? primary : palette.textPrimary,
+      ),
+      onSelected: (_) {
+        setState(() => _viewMode = mode);
+      },
+    );
+  }
+
+  Widget _buildStatusFilterChip({
+    required String label,
+    required bool isSelected,
+    required AppPalette palette,
+    required ValueChanged<bool> onSelected,
+  }) {
+    final primary = palette.accent;
+    return FilterChip(
+      label: Text(label),
+      showCheckmark: false,
+      selected: isSelected,
+      selectedColor: primary.withOpacity(0.18),
+      side: BorderSide(
+        color: isSelected ? primary : palette.border,
+      ),
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+        color: isSelected ? primary : palette.textPrimary,
+      ),
+      onSelected: onSelected,
+    );
+  }
+
+  Widget _buildActiveView(
+    BuildContext context,
+    List<AttendanceRecord> filteredRecords,
+    AttendanceProvider attendance,
+    TimetableProvider timetable,
+    SettingsProvider settings,
+  ) {
+    switch (_viewMode) {
+      case _HistoryViewMode.calendar:
+        return _buildCalendarView(context, attendance, timetable, settings);
+      case _HistoryViewMode.heatmap:
+        return _buildHeatmapView(context, attendance, timetable, settings);
+      case _HistoryViewMode.list:
+        return _buildListView(context, filteredRecords, attendance, timetable, settings);
+    }
+  }
+
+  Widget _buildHeatmapView(
+    BuildContext context,
+    AttendanceProvider attendance,
+    TimetableProvider timetable,
+    SettingsProvider settings,
+  ) {
+    final usePoints = settings.usePointsSystem;
+    AttendanceStatus effectiveStatus(AttendanceRecord r) =>
+        (!usePoints && r.status == AttendanceStatus.late) ? AttendanceStatus.present : r.status;
+    final effectiveStatusFilter = (!usePoints && _selectedStatusFilter == AttendanceStatus.late)
+        ? null
+        : _selectedStatusFilter;
+
+    var effectiveRecords = attendance.getEffectiveConductedRecords(
+      settings: settings.settings,
+      timetables: timetable.timetables,
+    );
+    if (_selectedSubjectFilter != 'All') {
+      effectiveRecords =
+          effectiveRecords.where((r) => r.subject == _selectedSubjectFilter).toList();
+    }
+    if (effectiveStatusFilter != null) {
+      effectiveRecords = effectiveRecords
+          .where((r) => effectiveStatus(r) == effectiveStatusFilter)
+          .toList();
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AttendanceHeatmap(
+            records: effectiveRecords,
+            usePointsSystem: settings.usePointsSystem,
+            onDateSelected: (dt) => setState(() => _selectedHeatmapDate = dt),
+          ),
+          if (_selectedHeatmapDate != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Logs for ${DateFormat('EEE, MMM d, yyyy').format(_selectedHeatmapDate!)}',
+              style: const TextStyle(
+                fontFamily: 'Lexend',
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildSelectedDateLogs(
+              context,
+              _selectedHeatmapDate!,
+              attendance,
+              timetable,
+              settings,
+            ),
+          ],
         ],
       ),
     );
@@ -174,7 +377,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
     TimetableProvider timetable,
     SettingsProvider settings,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = AppPalette.of(context);
 
     if (records.isEmpty) {
       return Center(
@@ -183,17 +386,17 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.history_toggle_off, size: 54, color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted),
+              Icon(Icons.history_toggle_off, size: 54, color: palette.textMuted),
               const SizedBox(height: 12),
               const Text(
                 'No past entries found',
-                style: TextStyle(fontFamily: 'serif', fontSize: 18, fontWeight: FontWeight.w700),
+                style: TextStyle(fontFamily: 'Lexend', fontSize: 18, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
               Text(
                 'Attendance records will show up here as you log classes.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+                style: TextStyle(fontSize: 13, color: palette.textSecondary),
               ),
             ],
           ),
@@ -202,12 +405,14 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       itemCount: records.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, idx) {
         final rec = records[idx];
         final dt = DateTime.tryParse(rec.date) ?? DateTime.now();
+        final isExcludedHoliday = attendance.isHolidayOnDate(dt, settings.settings) &&
+            !attendance.shouldGrantHolidayAttendance(dt, settings.settings);
 
         return ClaudeCard(
           padding: const EdgeInsets.all(14),
@@ -220,9 +425,9 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                 width: 60,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+                  color: palette.surfaceSubtle,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                  border: Border.all(color: palette.border),
                 ),
                 child: Column(
                   children: [
@@ -236,7 +441,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                     ),
                     Text(
                       DateFormat('EEE').format(dt),
-                      style: TextStyle(fontSize: 10, color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted),
+                      style: TextStyle(fontSize: 10, color: palette.textMuted),
                     ),
                   ],
                 ),
@@ -255,13 +460,17 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                           child: Text(
                             rec.subject,
                             style: const TextStyle(
-                              fontFamily: 'serif',
+                              fontFamily: 'Lexend',
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                        ClaudeBadge.fromStatus(rec.status),
+                        ClaudeBadge.fromStatus(
+                          (!settings.usePointsSystem && rec.status == AttendanceStatus.late)
+                              ? AttendanceStatus.present
+                              : rec.status,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -270,24 +479,45 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                       spacing: 8,
                       runSpacing: 4,
                       children: [
-                        Text(
-                          '${rec.points.toStringAsFixed(0)} pt${rec.points > 1 ? "s" : ""} • Earned: ${rec.earnedPoints.toStringAsFixed(1)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                        if (settings.usePointsSystem)
+                          Text(
+                            '${rec.points.toStringAsFixed(0)} pt${rec.points > 1 ? "s" : ""} • Earned: ${rec.earnedPoints.toStringAsFixed(1)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
+                            ),
                           ),
-                        ),
+                        if (isExcludedHoliday)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: palette.holiday.withOpacity(0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Holiday (Excluded)',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: palette.holiday,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         if (rec.absenceReason != null)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                             decoration: BoxDecoration(
-                              color: AppColors.absent.withOpacity(0.12),
+                              color: palette.absent.withOpacity(0.12),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
                               rec.absenceReason!.label,
-                              style: const TextStyle(fontSize: 10, color: AppColors.absent, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: palette.absent,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                       ],
@@ -298,7 +528,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+                          color: palette.surfaceSubtle,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
@@ -306,7 +536,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                           style: TextStyle(
                             fontSize: 12,
                             fontStyle: FontStyle.italic,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                            color: palette.textSecondary,
                           ),
                         ),
                       ),
@@ -315,7 +545,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(Icons.edit_outlined, size: 16, color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted),
+              Icon(Icons.edit_outlined, size: 16, color: palette.textMuted),
             ],
           ),
         );
@@ -329,14 +559,14 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
     TimetableProvider timetable,
     SettingsProvider settings,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     final daysInMonth = DateTime(_calendarMonth.year, _calendarMonth.month + 1, 0).day;
     final firstDayOfWeek = DateTime(_calendarMonth.year, _calendarMonth.month, 1).weekday; // 1=Mon, 7=Sun
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -347,7 +577,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
               Text(
                 DateFormat('MMMM yyyy').format(_calendarMonth),
                 style: const TextStyle(
-                  fontFamily: 'serif',
+                  fontFamily: 'Lexend',
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                 ),
@@ -387,7 +617,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                      color: palette.textMuted,
                     ),
                   ),
                 ),
@@ -427,14 +657,18 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
               // Compute color indicators
               Color? indicatorColor;
               if (isHoliday) {
-                indicatorColor = AppColors.holiday;
+                indicatorColor = palette.holiday;
               } else if (dayRecords.isNotEmpty) {
-                if (dayRecords.every((r) => r.status == AttendanceStatus.present)) {
-                  indicatorColor = AppColors.present;
-                } else if (dayRecords.any((r) => r.status == AttendanceStatus.absent)) {
-                  indicatorColor = AppColors.absent;
-                } else if (dayRecords.any((r) => r.status == AttendanceStatus.late)) {
-                  indicatorColor = AppColors.late;
+                AttendanceStatus effStatus(AttendanceRecord r) =>
+                    (!settings.usePointsSystem && r.status == AttendanceStatus.late)
+                        ? AttendanceStatus.present
+                        : r.status;
+                if (dayRecords.every((r) => effStatus(r) == AttendanceStatus.present)) {
+                  indicatorColor = palette.present;
+                } else if (dayRecords.any((r) => effStatus(r) == AttendanceStatus.absent)) {
+                  indicatorColor = palette.absent;
+                } else if (dayRecords.any((r) => effStatus(r) == AttendanceStatus.late)) {
+                  indicatorColor = palette.late;
                 }
               }
 
@@ -449,12 +683,12 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                   decoration: BoxDecoration(
                     color: isSelected
                         ? primary.withOpacity(0.2)
-                        : (isDark ? AppColors.darkSurface : AppColors.lightSurface),
+                        : palette.surface,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isSelected
                           ? primary
-                          : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                          : palette.border,
                       width: isSelected ? 1.5 : 1,
                     ),
                   ),
@@ -468,7 +702,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                           fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
                           color: isSelected
                               ? primary
-                              : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+                              : palette.textPrimary,
                         ),
                       ),
                       if (indicatorColor != null) ...[
@@ -495,7 +729,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
             Text(
               'Logs for ${DateFormat('EEE, MMM d, yyyy').format(_selectedCalendarDate!)}',
               style: const TextStyle(
-                fontFamily: 'serif',
+                fontFamily: 'Lexend',
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
               ),
@@ -515,7 +749,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
     TimetableProvider timetable,
     SettingsProvider settings,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = AppPalette.of(context);
     final dateStr = DateFormat('yyyy-MM-dd').format(date);
     final dayRecords = attendance.records.where((r) => r.date == dateStr).toList();
 
@@ -524,7 +758,7 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
         'No logs recorded for this day.',
         style: TextStyle(
           fontSize: 13,
-          color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+          color: palette.textMuted,
         ),
       );
     }
@@ -546,19 +780,25 @@ class _PastEntriesScreenState extends State<PastEntriesScreen> {
                       rec.subject,
                       style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Points: ${rec.points.toStringAsFixed(0)} • Earned: ${rec.earnedPoints.toStringAsFixed(1)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    if (settings.usePointsSystem) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Points: ${rec.points.toStringAsFixed(0)} • Earned: ${rec.earnedPoints.toStringAsFixed(1)}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: palette.textSecondary,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
                 Row(
                   children: [
-                    ClaudeBadge.fromStatus(rec.status),
+                    ClaudeBadge.fromStatus(
+                      (!settings.usePointsSystem && rec.status == AttendanceStatus.late)
+                          ? AttendanceStatus.present
+                          : rec.status,
+                    ),
                     const SizedBox(width: 8),
                     const Icon(Icons.edit_outlined, size: 16),
                   ],

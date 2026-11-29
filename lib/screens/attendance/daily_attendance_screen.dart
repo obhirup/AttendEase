@@ -2,16 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../providers/attendance_provider.dart';
+import '../../providers/catalog_provider.dart';
 import '../../providers/timetable_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../models/attendance_record.dart';
 import '../../models/class_session.dart';
 import '../../models/absence_reason.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/claude_theme.dart';
+import '../../widgets/catalog_icons.dart';
 import '../../widgets/claude_card.dart';
+import '../../widgets/gradient_app_bar.dart';
 import '../../widgets/holiday_banner.dart';
 import 'log_edit_dialog.dart';
-import 'past_entries_screen.dart';
 
 class DailyAttendanceScreen extends StatefulWidget {
   const DailyAttendanceScreen({super.key});
@@ -47,13 +49,17 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
     final timetable = context.watch<TimetableProvider>();
     final settings = context.watch<SettingsProvider>();
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     final activeTimetable = timetable.activeTimetable;
     final isHoliday = attendance.isHolidayOnDate(_selectedDate, settings.settings);
     final holidayTitle = attendance.getHolidayTitle(_selectedDate, settings.settings);
     final isWeekly = settings.weeklyHolidays.contains(_selectedDate.weekday);
+    final grantHolidayAttendance = isHoliday
+        ? attendance.shouldGrantHolidayAttendance(_selectedDate, settings.settings)
+        : false;
+    final selectedDateStr = AttendanceProvider.formatDate(_selectedDate);
 
     final daySessions = activeTimetable != null
         ? timetable.getSessionsForDay(_selectedDate.weekday)
@@ -62,58 +68,35 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Daily Attendance',
-              style: TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700),
-            ),
-            if (activeTimetable != null)
-              Text(
-                activeTimetable.name,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontFamily: 'sans-serif',
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                ),
-              ),
-          ],
+      appBar: GradientAppBar(
+        title: const Text(
+          'Daily Attendance',
+          style: TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700),
         ),
         actions: [
-          // Past entries button
-          IconButton(
-            tooltip: 'View Past Entries & Mistakes',
-            icon: const Icon(Icons.history_rounded),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const PastEntriesScreen()),
-              );
-            },
-          ),
           // Mark Day as Holiday
           IconButton(
-            tooltip: isHoliday ? 'Unmark Holiday' : 'Mark as Holiday',
+            tooltip: isHoliday ? 'Edit or Unmark Holiday' : 'Mark as Holiday',
             icon: Icon(
               isHoliday ? Icons.beach_access : Icons.beach_access_outlined,
-              color: isHoliday ? AppColors.holiday : null,
+              color: isHoliday ? palette.holiday : null,
             ),
-            onPressed: () => _showHolidayDialog(context, attendance, isHoliday, holidayTitle),
+            onPressed: () => _showHolidayDialog(
+              context,
+              attendance,
+              settings,
+              isHoliday,
+              holidayTitle,
+              grantHolidayAttendance,
+            ),
           ),
         ],
       ),
       body: Column(
         children: [
-          // Date Navigator Bar
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-              border: Border(
-                bottom: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-              ),
-            ),
+          // Date Navigator Bar with subtle hairline separation below
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -124,50 +107,49 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                 ),
                 GestureDetector(
                   onTap: () => _pickDate(context),
-                  child: Row(
+                  child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Column(
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Row(
-                            children: [
-                              Text(
-                                isToday
-                                    ? 'Today, '
-                                    : (DateUtils.isSameDay(_selectedDate, DateTime.now().subtract(const Duration(days: 1)))
-                                        ? 'Yesterday, '
-                                        : (DateUtils.isSameDay(_selectedDate, DateTime.now().add(const Duration(days: 1)))
-                                            ? 'Tomorrow, '
-                                            : '')),
-                                style: TextStyle(
-                                  fontFamily: 'serif',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: primary,
-                                ),
-                              ),
-                              Text(
-                                DateFormat('EEEE').format(_selectedDate),
-                                style: const TextStyle(
-                                  fontFamily: 'serif',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
                           Text(
-                            DateFormat('MMMM d, yyyy').format(_selectedDate),
+                            isToday
+                                ? 'Today, '
+                                : (DateUtils.isSameDay(_selectedDate, DateTime.now().subtract(const Duration(days: 1)))
+                                    ? 'Yesterday, '
+                                    : (DateUtils.isSameDay(_selectedDate, DateTime.now().add(const Duration(days: 1)))
+                                        ? 'Tomorrow, '
+                                        : '')),
                             style: TextStyle(
-                              fontSize: 12,
-                              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                              fontFamily: 'Lexend',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: primary,
                             ),
                           ),
+                          Text(
+                            DateFormat('EEEE').format(_selectedDate),
+                            style: const TextStyle(
+                              fontFamily: 'Lexend',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(Icons.calendar_today_outlined, size: 16, color: primary),
                         ],
                       ),
-                      const SizedBox(width: 4),
-                      Icon(Icons.calendar_today_outlined, size: 16, color: primary),
+                      const SizedBox(height: 2),
+                      Text(
+                        DateFormat('MMMM d, yyyy').format(_selectedDate),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -179,11 +161,16 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
               ],
             ),
           ),
+          Container(
+            height: 1,
+            width: double.infinity,
+            color: palette.border.withOpacity(0.55),
+          ),
 
           // Scrollable Daily Body
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
               children: [
                 // 1. Holiday Notification Banner
                 // "In the attendance section when scrolling through the days Notify the user that today is a holiday rather than just 'no classes today'."
@@ -191,7 +178,19 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                   HolidayBanner(
                     holidayTitle: holidayTitle ?? 'Holiday',
                     isWeekly: isWeekly,
-                    onToggleHoliday: () => _showHolidayDialog(context, attendance, isHoliday, holidayTitle),
+                    grantAttendance: grantHolidayAttendance,
+                    onToggleGrantAttendance: (val) async {
+                      await settings.setHolidayAttendanceOverride(selectedDateStr, val);
+                      await attendance.setHolidayGrantFlag(_selectedDate, val);
+                    },
+                    onToggleHoliday: () => _showHolidayDialog(
+                      context,
+                      attendance,
+                      settings,
+                      isHoliday,
+                      holidayTitle,
+                      grantHolidayAttendance,
+                    ),
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -207,19 +206,19 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                             Icon(
                               Icons.calendar_today_outlined,
                               size: 48,
-                              color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                              color: palette.textMuted,
                             ),
                             const SizedBox(height: 12),
                             const Text(
                               'No classes scheduled for this day',
-                              style: TextStyle(fontFamily: 'serif', fontSize: 16, fontWeight: FontWeight.w700),
+                              style: TextStyle(fontFamily: 'Lexend', fontSize: 16, fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'You can add classes to your routine in the Timetable tab.',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                                color: palette.textSecondary,
                               ),
                             ),
                           ],
@@ -230,24 +229,34 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Classes Scheduled (${daySessions.length})',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
+                      Flexible(
+                        child: Text(
+                          'Classes Scheduled (${daySessions.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
+                          ),
                         ),
                       ),
-                      Text(
-                        isHoliday ? 'Holiday mode active' : 'Tap a status to mark',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          isHoliday ? 'Holiday mode' : 'Tap a status to mark',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: palette.textMuted,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
 
                   // Session Cards
                   ...daySessions.map((session) {
@@ -287,8 +296,16 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
     SettingsProvider settings,
     String timetableId,
   ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
+    final catalog = context.watch<CatalogProvider>();
+    final resolvedSubjectName = catalog
+            .findSubject(
+              subjectId: session.subjectId,
+              subjectName: session.subject,
+            )
+            ?.name ??
+        session.subject;
 
     return ClaudeCard(
       padding: const EdgeInsets.all(16),
@@ -296,100 +313,63 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Subject, Time, Room, and Points Tag
+          // Header: Subject icon, Subject/Time/Points, and right-aligned Teacher
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Left color pill
-              Container(
-                width: 4,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: Color(session.colorValue),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
+              SessionSubjectAvatar(session: session, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      session.subject,
+                      resolvedSubjectName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontFamily: 'serif',
+                        fontFamily: 'Lexend',
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.access_time_rounded,
-                          size: 13,
-                          color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          session.timeFormatted,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                    SessionTimeRoomRow(session: session, fontSize: 12),
+                    if (settings.usePointsSystem) ...[
+                      const SizedBox(height: 6),
+                      InkWell(
+                        onTap: () => _openDetailedEditDialog(context, session, record, attendance, settings, timetableId),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: palette.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: palette.border),
                           ),
-                        ),
-                        if (session.room.isNotEmpty) ...[
-                          const SizedBox(width: 6),
-                          Text('•', style: TextStyle(color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted, fontSize: 11)),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              session.room,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${record.points.toStringAsFixed(0)} pt${record.points > 1 ? "s" : ""}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: primary,
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.arrow_drop_down, size: 14),
+                            ],
                           ),
-                        ],
-                      ],
-                    ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              // Points multiplier tag
-              // "Add the ability to make a class count as multiple attendance points (1-5) in the attendance tab."
-              InkWell(
-                onTap: () => _openDetailedEditDialog(context, session, record, attendance, settings, timetableId),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        '${record.points.toStringAsFixed(0)} pt${record.points > 1 ? "s" : ""}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: primary,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      const Icon(Icons.arrow_drop_down, size: 14),
-                    ],
-                  ),
-                ),
-              ),
+              const SizedBox(width: 10),
+              SessionTeacherBadge(session: session),
             ],
           ),
           const SizedBox(height: 14),
@@ -400,7 +380,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
               _buildQuickStatusButton(
                 label: 'Present',
                 isSelected: record.status == AttendanceStatus.present,
-                color: AppColors.present,
+                color: palette.present,
                 icon: Icons.check_circle_outline,
                 onTap: () {
                   attendance.setAttendance(
@@ -415,28 +395,30 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                 },
               ),
               const SizedBox(width: 8),
-              _buildQuickStatusButton(
-                label: 'Late',
-                isSelected: record.status == AttendanceStatus.late,
-                color: AppColors.late,
-                icon: Icons.access_time,
-                onTap: () {
-                  attendance.setAttendance(
-                    timetableId: timetableId,
-                    session: session,
-                    date: _selectedDate,
-                    status: AttendanceStatus.late,
-                    points: record.points,
-                    lateWeight: settings.lateAttendanceWeight,
-                    note: record.note,
-                  );
-                },
-              ),
-              const SizedBox(width: 8),
+              if (settings.usePointsSystem) ...[
+                _buildQuickStatusButton(
+                  label: 'Late',
+                  isSelected: record.status == AttendanceStatus.late,
+                  color: palette.late,
+                  icon: Icons.access_time,
+                  onTap: () {
+                    attendance.setAttendance(
+                      timetableId: timetableId,
+                      session: session,
+                      date: _selectedDate,
+                      status: AttendanceStatus.late,
+                      points: record.points,
+                      lateWeight: settings.lateAttendanceWeight,
+                      note: record.note,
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+              ],
               _buildQuickStatusButton(
                 label: 'Absent',
                 isSelected: record.status == AttendanceStatus.absent,
-                color: AppColors.absent,
+                color: palette.absent,
                 icon: Icons.highlight_off,
                 onTap: () {
                   // If tapping absent, prompt or log absent with reason option
@@ -462,7 +444,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+                color: palette.surfaceSubtle,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
@@ -471,12 +453,16 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: AppColors.absent.withOpacity(0.12),
+                        color: palette.absent.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         record.absenceReason!.label,
-                        style: const TextStyle(fontSize: 10, color: AppColors.absent, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: palette.absent,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -490,7 +476,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                         style: TextStyle(
                           fontSize: 12,
                           fontStyle: FontStyle.italic,
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ),
@@ -510,22 +496,22 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
     required IconData icon,
     required VoidCallback onTap,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = AppPalette.of(context);
 
     return Expanded(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: palette.animDuration(const Duration(milliseconds: 150)),
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
             color: isSelected
                 ? color.withOpacity(0.2)
-                : (isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle),
+                : palette.surfaceSubtle,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: isSelected ? color : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+              color: isSelected ? color : palette.border,
               width: isSelected ? 1.5 : 1,
             ),
           ),
@@ -533,7 +519,11 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: isSelected ? color : (isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted)),
+              Icon(
+                icon,
+                size: 14,
+                color: isSelected ? color : palette.textMuted,
+              ),
               const SizedBox(width: 3),
               Flexible(
                 child: Text(
@@ -543,7 +533,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    color: isSelected ? color : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary),
+                    color: isSelected ? color : palette.textPrimary,
                   ),
                 ),
               ),
@@ -569,6 +559,7 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
         record: record,
         date: _selectedDate,
         defaultLateWeight: settings.lateAttendanceWeight,
+        usePointsSystem: settings.usePointsSystem,
         onSave: ({required status, required points, required lateWeight, absenceReason, note}) {
           attendance.setAttendance(
             timetableId: timetableId,
@@ -588,60 +579,143 @@ class _DailyAttendanceScreenState extends State<DailyAttendanceScreen> {
   void _showHolidayDialog(
     BuildContext context,
     AttendanceProvider attendance,
+    SettingsProvider settings,
     bool isHoliday,
     String? holidayTitle,
+    bool currentGrantAttendance,
   ) {
-    final titleController = TextEditingController(text: holidayTitle ?? '');
-    final dateStr = DateFormat('EEE, MMM d, yyyy').format(_selectedDate);
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          isHoliday ? 'Edit or Remove Holiday' : 'Mark Date as Holiday',
-          style: const TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Date: $dateStr', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: titleController,
-              decoration: const InputDecoration(
-                labelText: 'Holiday Title',
-                hintText: 'e.g. Sports Day, College Fest, Sick Leave',
-              ),
+      builder: (_) => _HolidayEditorDialog(
+        selectedDate: _selectedDate,
+        attendance: attendance,
+        settings: settings,
+        isHoliday: isHoliday,
+        holidayTitle: holidayTitle,
+        currentGrantAttendance: currentGrantAttendance,
+      ),
+    );
+  }
+}
+
+class _HolidayEditorDialog extends StatefulWidget {
+  final DateTime selectedDate;
+  final AttendanceProvider attendance;
+  final SettingsProvider settings;
+  final bool isHoliday;
+  final String? holidayTitle;
+  final bool currentGrantAttendance;
+
+  const _HolidayEditorDialog({
+    required this.selectedDate,
+    required this.attendance,
+    required this.settings,
+    required this.isHoliday,
+    required this.holidayTitle,
+    required this.currentGrantAttendance,
+  });
+
+  @override
+  State<_HolidayEditorDialog> createState() => _HolidayEditorDialogState();
+}
+
+class _HolidayEditorDialogState extends State<_HolidayEditorDialog> {
+  late final TextEditingController _titleController;
+  late final bool _hasHolidayEntry;
+  late bool _grantForHoliday;
+
+  @override
+  void initState() {
+    super.initState();
+    final dateKey = AttendanceProvider.formatDate(widget.selectedDate);
+    _hasHolidayEntry = widget.attendance.holidays.any((h) => h.date == dateKey);
+    _titleController = TextEditingController(
+      text: _hasHolidayEntry ? (widget.holidayTitle ?? '') : '',
+    );
+    _grantForHoliday = widget.isHoliday
+        ? widget.currentGrantAttendance
+        : widget.settings.grantAttendanceOnHolidays;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dateKey = AttendanceProvider.formatDate(widget.selectedDate);
+    final displayDate = DateFormat('EEE, MMM d, yyyy').format(widget.selectedDate);
+
+    return AlertDialog(
+      title: Text(
+        _hasHolidayEntry ? 'Edit or Remove Holiday' : 'Mark Date as Holiday',
+        style: const TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Date: $displayDate', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(
+              labelText: 'Holiday Title',
+              hintText: 'e.g. Sports Day, College Fest, Sick Leave',
             ),
-          ],
-        ),
-        actions: [
-          if (isHoliday)
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: AppColors.alertRed),
-              onPressed: () {
-                attendance.toggleHoliday(_selectedDate);
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('Unmark Holiday'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
           ),
-          ElevatedButton(
-            onPressed: () {
-              attendance.toggleHoliday(
-                _selectedDate,
-                title: titleController.text.trim().isEmpty ? 'Holiday' : titleController.text.trim(),
-              );
-              Navigator.of(ctx).pop();
-            },
-            child: Text(isHoliday ? 'Update' : 'Mark Holiday'),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Grant attendance for this holiday',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Count scheduled classes as Present instead of excluding this day',
+              style: TextStyle(fontSize: 11),
+            ),
+            value: _grantForHoliday,
+            onChanged: (val) => setState(() => _grantForHoliday = val),
           ),
         ],
       ),
+      actions: [
+        if (_hasHolidayEntry)
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: AppPalette.of(context).alert,
+            ),
+            onPressed: () async {
+              await widget.attendance.toggleHoliday(widget.selectedDate);
+              await widget.settings.setHolidayAttendanceOverride(dateKey, null);
+              if (mounted) Navigator.of(context).pop();
+            },
+            child: const Text('Unmark Holiday'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            final title = _titleController.text.trim().isEmpty
+                ? 'Holiday'
+                : _titleController.text.trim();
+            await widget.attendance.setCustomHoliday(
+              widget.selectedDate,
+              title: title,
+              grantAttendance: _grantForHoliday,
+              updateGrantAttendance: true,
+            );
+            await widget.settings.setHolidayAttendanceOverride(dateKey, _grantForHoliday);
+            if (mounted) Navigator.of(context).pop();
+          },
+          child: Text(_hasHolidayEntry ? 'Update' : 'Mark Holiday'),
+        ),
+      ],
     );
   }
 }

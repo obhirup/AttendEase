@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 /// Interactive Color Picker Wheel with HSV Hue/Saturation disc and Brightness slider.
 class ColorWheelPicker extends StatefulWidget {
@@ -19,16 +19,16 @@ class ColorWheelPicker extends StatefulWidget {
     return showDialog<Color>(
       context: context,
       builder: (ctx) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final primary = Theme.of(context).colorScheme.primary;
+        final palette = AppPalette.of(context);
+        final primary = palette.accent;
 
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+              backgroundColor: palette.surface,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
-                side: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                side: BorderSide(color: palette.border),
               ),
               title: Row(
                 children: [
@@ -36,19 +36,29 @@ class ColorWheelPicker extends StatefulWidget {
                   const SizedBox(width: 8),
                   const Text(
                     'Color Accent Wheel',
-                    style: TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700, fontSize: 18),
+                    style: TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700, fontSize: 18),
                   ),
                 ],
               ),
               content: SingleChildScrollView(
                 child: SizedBox(
                   width: 300,
-                  child: ColorWheelPicker(
-                    initialColor: selectedColor,
-                    onColorChanged: (newColor) {
-                      setDialogState(() {
-                        selectedColor = newColor;
-                      });
+                  child: Builder(
+                    builder: (_) {
+                      final picker = ColorWheelPicker(
+                        initialColor: selectedColor,
+                        onColorChanged: (newColor) {
+                          setDialogState(() {
+                            selectedColor = newColor;
+                          });
+                        },
+                      );
+                      return palette.focusMode
+                          ? ColorFiltered(
+                              colorFilter: AppPalette.grayscaleFilter,
+                              child: picker,
+                            )
+                          : picker;
                     },
                   ),
                 ),
@@ -191,7 +201,7 @@ class _ColorWheelPickerState extends State<ColorWheelPicker> {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                color: AppPalette.of(context).textSecondary,
               ),
             ),
           ],
@@ -202,9 +212,9 @@ class _ColorWheelPickerState extends State<ColorWheelPicker> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+            color: AppPalette.of(context).surfaceSubtle,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+            border: Border.all(color: AppPalette.of(context).border),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -242,7 +252,7 @@ class _ColorWheelPickerState extends State<ColorWheelPicker> {
                 'Selected Tone',
                 style: TextStyle(
                   fontSize: 11,
-                  color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                  color: AppPalette.of(context).textMuted,
                 ),
               ),
             ],

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 enum KeyCategory {
   number,
@@ -36,8 +36,9 @@ class CalculatorKeyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final primary = palette.accent;
 
     Color bg;
     Color border;
@@ -47,9 +48,9 @@ class CalculatorKeyButton extends StatelessWidget {
 
     switch (category) {
       case KeyCategory.number:
-        bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-        border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-        textColor = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+        bg = palette.surface;
+        border = palette.border;
+        textColor = palette.textPrimary;
         fontSize = 22;
         fontWeight = FontWeight.w700;
         break;
@@ -60,55 +61,61 @@ class CalculatorKeyButton extends StatelessWidget {
             : (isDark ? primary.withOpacity(0.22) : primary.withOpacity(0.12));
         border = primary.withOpacity(0.4);
         textColor = isHighlighted
-            ? Colors.white
+            ? palette.onAccent
             : (isDark ? primary.withOpacity(0.95) : primary);
         fontSize = 24;
         fontWeight = FontWeight.w700;
         break;
 
       case KeyCategory.action:
-        bg = isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle;
-        border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-        textColor = isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+        bg = palette.surfaceSubtle;
+        border = palette.border;
+        textColor = palette.textPrimary;
         fontSize = 18;
         break;
 
       case KeyCategory.memory:
-        bg = isDark
-            ? AppColors.skyBlue.withOpacity(0.16)
-            : AppColors.skyBlue.withOpacity(0.10);
-        border = AppColors.skyBlue.withOpacity(0.3);
-        textColor = isDark ? AppColors.skyBlue : const Color(0xFF0284C7);
+        final memColor = palette.focusMode
+            ? palette.textSecondary
+            : const Color(0xFF38BDF8);
+        bg = memColor.withOpacity(isDark ? 0.16 : 0.10);
+        border = memColor.withOpacity(0.3);
+        textColor = palette.focusMode
+            ? palette.textPrimary
+            : (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7));
         fontSize = 15;
         fontWeight = FontWeight.w700;
         break;
 
       case KeyCategory.tax:
-        bg = isDark
-            ? AppColors.pastelRed.withOpacity(0.16)
-            : AppColors.pastelRed.withOpacity(0.10);
-        border = AppColors.pastelRed.withOpacity(0.3);
-        textColor = isDark ? AppColors.pastelRed : const Color(0xFFDC2626);
+        final taxColor = palette.absent;
+        bg = taxColor.withOpacity(isDark ? 0.16 : 0.10);
+        border = taxColor.withOpacity(0.3);
+        textColor = palette.focusMode
+            ? palette.textPrimary
+            : (isDark ? taxColor : const Color(0xFFDC2626));
         fontSize = 14;
         fontWeight = FontWeight.w700;
         break;
 
       case KeyCategory.review:
-        bg = isDark
-            ? AppColors.irisPastel.withOpacity(0.16)
-            : AppColors.irisPastel.withOpacity(0.10);
-        border = AppColors.irisPastel.withOpacity(0.3);
-        textColor = isDark ? AppColors.irisPastel : const Color(0xFF7C3AED);
+        final revColor = palette.accent;
+        bg = revColor.withOpacity(isDark ? 0.16 : 0.10);
+        border = revColor.withOpacity(0.3);
+        textColor = palette.focusMode
+            ? palette.textPrimary
+            : (isDark ? revColor : const Color(0xFF7C3AED));
         fontSize = 11;
         fontWeight = FontWeight.w700;
         break;
 
       case KeyCategory.clear:
-        bg = isDark
-            ? AppColors.amber.withOpacity(0.16)
-            : AppColors.amber.withOpacity(0.12);
-        border = AppColors.amber.withOpacity(0.35);
-        textColor = isDark ? AppColors.amber : const Color(0xFFD97706);
+        final clrColor = palette.holiday;
+        bg = clrColor.withOpacity(isDark ? 0.16 : 0.12);
+        border = clrColor.withOpacity(0.35);
+        textColor = palette.focusMode
+            ? palette.textPrimary
+            : (isDark ? clrColor : const Color(0xFFD97706));
         fontSize = 18;
         fontWeight = FontWeight.w700;
         break;
@@ -116,7 +123,7 @@ class CalculatorKeyButton extends StatelessWidget {
 
     if (isHighlighted && category != KeyCategory.operator) {
       bg = primary;
-      textColor = Colors.white;
+      textColor = palette.onAccent;
     }
 
     return Expanded(

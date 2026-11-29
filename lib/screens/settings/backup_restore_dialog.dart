@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../providers/attendance_provider.dart';
+import '../../providers/catalog_provider.dart';
 import '../../providers/timetable_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/backup_service.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/claude_theme.dart';
 
 class BackupRestoreDialog extends StatefulWidget {
   final bool isRestoreMode;
@@ -45,12 +46,15 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
     final timetable = context.read<TimetableProvider>();
     final attendance = context.read<AttendanceProvider>();
     final settings = context.read<SettingsProvider>();
+    final catalog = context.read<CatalogProvider>();
 
     final jsonString = BackupService.generateBackupJson(
       timetables: timetable.timetables,
       attendanceRecords: attendance.records,
       holidays: attendance.holidays,
       settings: settings.settings,
+      subjects: catalog.subjects,
+      teachers: catalog.teachers,
     );
 
     setState(() {
@@ -71,14 +75,17 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
       final timetable = context.read<TimetableProvider>();
       final attendance = context.read<AttendanceProvider>();
       final settings = context.read<SettingsProvider>();
+      final catalog = context.read<CatalogProvider>();
 
       await timetable.replaceAll(backup.timetables);
       await attendance.replaceAll(records: backup.attendanceRecords, holidays: backup.holidays);
       await settings.updateSettings(backup.settings);
+      await catalog.replaceAll(subjects: backup.subjects, teachers: backup.teachers);
 
       setState(() {
         _errorMessage = null;
-        _successMessage = 'Successfully restored ${backup.timetables.length} timetables, ${backup.attendanceRecords.length} attendance records, and ${backup.holidays.length} holidays!';
+        _successMessage =
+            'Successfully restored ${backup.timetables.length} timetables, ${backup.attendanceRecords.length} attendance records, ${backup.holidays.length} holidays, ${backup.subjects.length} subjects, and ${backup.teachers.length} teachers!';
       });
     } catch (e) {
       setState(() {
@@ -90,8 +97,8 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -108,7 +115,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                 Expanded(
                   child: Text(
                     _isRestore ? 'Restore Local Backup' : 'Create Local Backup',
-                    style: const TextStyle(fontFamily: 'serif', fontSize: 18, fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontFamily: 'Lexend', fontSize: 18, fontWeight: FontWeight.w700),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -166,7 +173,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                   : 'Copy and save this JSON backup locally. It contains all active/archived timetables, logs, and settings.',
               style: TextStyle(
                 fontSize: 12,
-                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                color: palette.textSecondary,
               ),
             ),
             const SizedBox(height: 12),
@@ -177,13 +184,17 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.alertRed.withOpacity(0.12),
+                  color: palette.alert.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.alertRed.withOpacity(0.4)),
+                  border: Border.all(color: palette.alert.withOpacity(0.4)),
                 ),
                 child: Text(
                   _errorMessage!,
-                  style: const TextStyle(color: AppColors.alertRed, fontSize: 12, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: palette.alert,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -194,13 +205,17 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.present.withOpacity(0.12),
+                  color: palette.present.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.present.withOpacity(0.4)),
+                  border: Border.all(color: palette.present.withOpacity(0.4)),
                 ),
                 child: Text(
                   _successMessage!,
-                  style: const TextStyle(color: AppColors.present, fontSize: 12, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: palette.present,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -216,11 +231,11 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                 decoration: InputDecoration(
                   hintText: _isRestore ? 'Paste backup JSON here...' : '',
                   filled: true,
-                  fillColor: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+                  fillColor: palette.surfaceSubtle,
                   contentPadding: const EdgeInsets.all(12),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                    borderSide: BorderSide(color: palette.border),
                   ),
                 ),
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
@@ -241,7 +256,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                     label: const Text('Copy to Clipboard'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: palette.onAccent,
                     ),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: _jsonController.text));
@@ -260,7 +275,7 @@ class _BackupRestoreDialogState extends State<BackupRestoreDialog> {
                     label: const Text('Restore Data'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: palette.onAccent,
                     ),
                     onPressed: _executeRestore,
                   ),

@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../providers/catalog_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/timetable_provider.dart';
 import '../../models/class_session.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/claude_theme.dart';
+import '../../widgets/catalog_icons.dart';
 import '../../widgets/claude_card.dart';
+import '../../widgets/gradient_app_bar.dart';
 import 'add_edit_class_dialog.dart';
 import 'add_edit_timetable_dialog.dart';
 import 'archive_timetables_dialog.dart';
+import 'copy_routine_dialog.dart';
 import 'timetable_calendar_view.dart';
 
 class TimetableScreen extends StatefulWidget {
@@ -46,44 +51,25 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
   @override
   Widget build(BuildContext context) {
     final timetable = context.watch<TimetableProvider>();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final catalog = context.watch<CatalogProvider>();
+    final usePoints = context.watch<SettingsProvider>().usePointsSystem;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     final activeTt = timetable.activeTimetable;
     final allActive = timetable.activeTimetables;
 
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 68,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Routine',
-              style: TextStyle(
-                fontFamily: 'serif',
-                fontWeight: FontWeight.w700,
-                fontSize: 19,
-                height: 1.15,
-              ),
-            ),
-            const SizedBox(height: 5),
-            if (activeTt != null)
-              Text(
-                '${activeTt.name} (${activeTt.sessions.length} total classes)',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontFamily: 'sans-serif',
-                  height: 1.2,
-                  color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                ),
-              ),
-          ],
+      appBar: GradientAppBar(
+        title: const Text(
+          'Routine',
+          style: TextStyle(
+            fontFamily: 'Lexend',
+            fontWeight: FontWeight.w700,
+            fontSize: 20,
+          ),
         ),
         actions: [
-          // View Calendar Button
-          // "add a viewable calendar into the timetable section with all the classes mentioned in it"
           IconButton(
             tooltip: 'View Timetable Calendar',
             icon: const Icon(Icons.calendar_month_rounded),
@@ -93,35 +79,24 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
               );
             },
           ),
-          // Manage Added Schedules (formerly Manage Archived Semesters)
-          IconButton(
-            tooltip: 'Manage Added Schedules',
-            icon: const Icon(Icons.schedule_rounded),
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (_) => const ArchiveTimetablesDialog(),
-              );
-            },
-          ),
         ],
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(88),
+          preferredSize: const Size.fromHeight(104),
           child: Column(
             children: [
-              // Routine Switcher / Selector Bar
+              // Routine Switcher & Combined Schedule Controls
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
                 child: Row(
                   children: [
                     Expanded(
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                         decoration: BoxDecoration(
-                          color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+                          color: palette.surface,
                           borderRadius: BorderRadius.circular(22),
                           border: Border.all(
-                            color: isDark ? Colors.white.withOpacity(0.24) : AppColors.lightBorder,
+                            color: palette.border,
                             width: 1,
                           ),
                         ),
@@ -129,14 +104,14 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                           child: DropdownButton<String>(
                             value: activeTt?.id,
                             isExpanded: true,
-                            dropdownColor: isDark ? AppColors.darkCard : AppColors.lightCard,
+                            dropdownColor: palette.surface,
                             borderRadius: BorderRadius.circular(16),
                             icon: const Icon(Icons.keyboard_arrow_down_rounded),
                             hint: const Text('Select a Routine'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                              color: palette.textPrimary,
                             ),
                             items: allActive.map((tt) {
                               return DropdownMenuItem(
@@ -152,29 +127,6 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                       ),
                     ),
                     const SizedBox(width: 6),
-                    // Rename Active Timetable Button
-                    if (activeTt != null)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(4),
-                        constraints: const BoxConstraints(),
-                        tooltip: 'Rename Routine',
-                        icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 20),
-                        onPressed: () {
-                          showDialog(
-                            context: context,
-                            builder: (_) => AddEditTimetableDialog(
-                              initialName: activeTt.name,
-                              isRename: true,
-                              onSave: (newName) {
-                                timetable.renameTimetable(activeTt.id, newName);
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                    const SizedBox(width: 4),
-                    // Create New Timetable Button
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.all(4),
@@ -193,6 +145,66 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                         );
                       },
                     ),
+                    const SizedBox(width: 2),
+                    PopupMenuButton<String>(
+                      tooltip: 'Schedule Options',
+                      padding: EdgeInsets.zero,
+                      color: palette.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: palette.border,
+                          width: 1,
+                        ),
+                      ),
+                      icon: Icon(
+                        Icons.tune_rounded,
+                        size: 20,
+                        color: palette.textSecondary,
+                      ),
+                      onSelected: (action) {
+                        if (action == 'rename' && activeTt != null) {
+                          showDialog(
+                            context: context,
+                            builder: (_) => AddEditTimetableDialog(
+                              initialName: activeTt.name,
+                              isRename: true,
+                              onSave: (newName) {
+                                timetable.renameTimetable(activeTt.id, newName);
+                              },
+                            ),
+                          );
+                        } else if (action == 'manage') {
+                          showDialog(
+                            context: context,
+                            builder: (_) => const ArchiveTimetablesDialog(),
+                          );
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        if (activeTt != null)
+                          const PopupMenuItem(
+                            value: 'rename',
+                            child: Row(
+                              children: [
+                                Icon(Icons.drive_file_rename_outline_rounded, size: 18),
+                                SizedBox(width: 10),
+                                Text('Rename Routine'),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuItem(
+                          value: 'manage',
+                          child: Row(
+                            children: [
+                              Icon(Icons.schedule_rounded, size: 18),
+                              SizedBox(width: 10),
+                              Text('Manage Added Schedules'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -203,8 +215,10 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
                 indicatorColor: primary,
+                dividerColor: palette.border.withOpacity(0.6),
+                dividerHeight: 1,
                 labelColor: primary,
-                unselectedLabelColor: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                unselectedLabelColor: palette.textMuted,
                 labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 tabs: _dayNames.map((name) => Tab(text: name)).toList(),
               ),
@@ -222,27 +236,18 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                     Icon(
                       Icons.schedule_rounded,
                       size: 56,
-                      color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                      color: palette.textMuted,
                     ),
                     const SizedBox(height: 16),
                     const Text(
                       'No Routine Created',
-                      style: TextStyle(fontFamily: 'serif', fontSize: 20, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Create a routine to add your college classes and track daily attendance.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                      ),
+                      style: TextStyle(fontFamily: 'Lexend', fontSize: 20, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 20),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primary,
-                        foregroundColor: Colors.white,
+                        foregroundColor: palette.onAccent,
                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
@@ -277,13 +282,13 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                         Icon(
                           Icons.event_busy_rounded,
                           size: 48,
-                          color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                          color: palette.textMuted,
                         ),
                         const SizedBox(height: 12),
                         Text(
                           'No classes on ${_dayNames[idx]}',
                           style: const TextStyle(
-                            fontFamily: 'serif',
+                            fontFamily: 'Lexend',
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                           ),
@@ -293,7 +298,7 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                           'Tap the "+" button below to schedule a class.',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                            color: palette.textSecondary,
                           ),
                         ),
                       ],
@@ -302,122 +307,170 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                 }
 
                 return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-                  itemCount: sessions.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (ctx, sessionIdx) {
-                    final session = sessions[sessionIdx];
-
-                    return ClaudeCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                      child: Row(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 168),
+                  itemCount: sessions.length + 1,
+                  separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 14 : 12),
+                  itemBuilder: (ctx, itemIdx) {
+                    if (itemIdx == 0) {
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            width: 4,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: Color(session.colorValue),
-                              borderRadius: BorderRadius.circular(4),
+                          Text(
+                            '${_dayNames[idx]} • ${sessions.length} ${sessions.length == 1 ? 'class' : 'classes'}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textSecondary,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              side: BorderSide(color: primary.withOpacity(0.4)),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: Icon(Icons.content_copy_rounded, size: 14, color: primary),
+                            label: Text(
+                              'Copy Day',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: primary),
+                            ),
+                            onPressed: () {
+                              CopyRoutineDialog.showDayCopy(
+                                context,
+                                sourceDayOfWeek: dayOfWeek,
+                                daySessions: sessions,
+                              );
+                            },
+                          ),
+                        ],
+                      );
+                    }
+
+                    final session = sessions[itemIdx - 1];
+                    final resolvedSubjectName = catalog
+                            .findSubject(
+                              subjectId: session.subjectId,
+                              subjectName: session.subject,
+                            )
+                            ?.name ??
+                        session.subject;
+
+                    return ClaudeCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      child: Row(
+                        children: [
+                          SessionSubjectAvatar(session: session, size: 40),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  session.subject,
+                                  resolvedSubjectName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 14.5,
+                                    fontFamily: 'Lexend',
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.access_time_rounded,
-                                      size: 13,
-                                      color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                                SessionTimeRoomRow(session: session),
+                                if (usePoints) ...[
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: primary.withOpacity(0.12),
+                                      borderRadius: BorderRadius.circular(8),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      session.timeFormatted,
+                                    child: Text(
+                                      '${session.defaultPoints.toStringAsFixed(0)} pt${session.defaultPoints > 1 ? "s" : ""}',
                                       style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: primary,
                                       ),
                                     ),
-                                    if (session.room.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Text('•', style: TextStyle(color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted, fontSize: 11)),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          session.room,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          // Points badge
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: primary.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${session.defaultPoints.toStringAsFixed(0)} pt${session.defaultPoints > 1 ? "s" : ""}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: primary,
+                          const SizedBox(width: 8),
+                          SessionTeacherBadge(session: session),
+                          PopupMenuButton<String>(
+                            tooltip: 'Class actions',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 32, minHeight: 36),
+                            color: palette.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              side: BorderSide(
+                                color: palette.border,
+                                width: 1,
                               ),
                             ),
-                          ),
-                          // Edit button
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.all(4),
-                            constraints: const BoxConstraints(),
-                            icon: const Icon(Icons.edit_outlined, size: 17),
-                            onPressed: () {
-                              showDialog(
-                                context: context,
-                                builder: (_) => AddEditClassDialog(
-                                  existingSession: session,
-                                  initialDayOfWeek: dayOfWeek,
-                                  onSave: (updated) {
-                                    timetable.updateClassSession(updated);
-                                  },
+                            icon: Icon(
+                              Icons.more_vert_rounded,
+                              size: 20,
+                              color: palette.textSecondary,
+                            ),
+                            onSelected: (action) {
+                              if (action == 'copy') {
+                                CopyRoutineDialog.showSingleClassCopy(
+                                  context,
+                                  session: session,
+                                );
+                              } else if (action == 'edit') {
+                                showDialog(
+                                  context: context,
+                                  builder: (_) => AddEditClassDialog(
+                                    existingSession: session,
+                                    initialDayOfWeek: dayOfWeek,
+                                    onSave: (updated) {
+                                      timetable.updateClassSession(updated);
+                                    },
+                                  ),
+                                );
+                              } else if (action == 'delete') {
+                                _confirmDeleteClass(context, timetable, session);
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: 'copy',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.content_copy_rounded, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Copy to day(s)'),
+                                  ],
                                 ),
-                              );
-                            },
-                          ),
-                          // Delete button
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.all(4),
-                            constraints: const BoxConstraints(),
-                            icon: const Icon(Icons.delete_outline, size: 17, color: AppColors.alertRed),
-                            onPressed: () {
-                              _confirmDeleteClass(context, timetable, session);
-                            },
+                              ),
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.edit_outlined, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Edit'),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.delete_outline, size: 18, color: palette.alert),
+                                    const SizedBox(width: 10),
+                                    Text('Delete', style: TextStyle(color: palette.alert)),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -426,21 +479,24 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
                 );
               }),
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.add),
-        label: const Text('Add Class', style: TextStyle(fontWeight: FontWeight.w700)),
-        onPressed: () {
-          final currentDayOfWeek = _dayTabController.index + 1;
-          showDialog(
-            context: context,
-            builder: (_) => AddEditClassDialog(
-              initialDayOfWeek: currentDayOfWeek,
-              onSave: (session) {
-                timetable.addClassSession(session);
-              },
-            ),
-          );
-        },
+      floatingActionButton: Padding(
+        padding: EdgeInsets.only(bottom: 94 + MediaQuery.viewPaddingOf(context).bottom),
+        child: FloatingActionButton.extended(
+          icon: const Icon(Icons.add),
+          label: const Text('Add Class', style: TextStyle(fontWeight: FontWeight.w700)),
+          onPressed: () {
+            final currentDayOfWeek = _dayTabController.index + 1;
+            showDialog(
+              context: context,
+              builder: (_) => AddEditClassDialog(
+                initialDayOfWeek: currentDayOfWeek,
+                onSave: (session) {
+                  timetable.addClassSession(session);
+                },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -449,12 +505,17 @@ class _TimetableScreenState extends State<TimetableScreen> with SingleTickerProv
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Class Session', style: TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700)),
+        title: const Text('Delete Class Session', style: TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700)),
         content: Text('Are you sure you want to remove "${session.subject}" from this routine?'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.alertRed, foregroundColor: Colors.white),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppPalette.of(ctx).alert,
+              foregroundColor: AppPalette.of(ctx).alert.computeLuminance() > 0.5
+                  ? Colors.black
+                  : Colors.white,
+            ),
             onPressed: () {
               timetable.deleteClassSession(session.id);
               Navigator.of(ctx).pop();

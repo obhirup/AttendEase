@@ -3,19 +3,20 @@ import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../providers/timetable_provider.dart';
 import '../../models/timetable.dart';
-import '../../theme/app_colors.dart';
+import '../../theme/claude_theme.dart';
 import '../../widgets/claude_card.dart';
 
 class ArchiveTimetablesDialog extends StatelessWidget {
   const ArchiveTimetablesDialog({super.key});
 
   void _confirmDelete(BuildContext context, TimetableProvider timetable, Timetable tt) {
+    final palette = AppPalette.of(context);
     showDialog(
       context: context,
       builder: (delCtx) => AlertDialog(
         title: const Text(
           'Delete Routine',
-          style: TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700),
+          style: TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700),
         ),
         content: Text(
           'Permanently delete "${tt.name}" and all its classes? Historical attendance records will remain preserved in logs.',
@@ -27,8 +28,10 @@ class ArchiveTimetablesDialog extends StatelessWidget {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.alertRed,
-              foregroundColor: Colors.white,
+              backgroundColor: palette.alert,
+              foregroundColor: palette.alert.computeLuminance() > 0.5
+                  ? Colors.black
+                  : Colors.white,
             ),
             onPressed: () async {
               Navigator.of(delCtx).pop();
@@ -46,8 +49,8 @@ class ArchiveTimetablesDialog extends StatelessWidget {
     final timetable = context.watch<TimetableProvider>();
     final active = timetable.activeTimetables;
     final archived = timetable.archivedTimetables;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -66,7 +69,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                   child: Text(
                     'Manage Added Schedules',
                     style: TextStyle(
-                      fontFamily: 'serif',
+                      fontFamily: 'Lexend',
                       fontSize: 19,
                       fontWeight: FontWeight.w700,
                     ),
@@ -87,7 +90,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
               'Switch active routines, archive past semesters, or delete routines.',
               style: TextStyle(
                 fontSize: 12,
-                color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                color: palette.textSecondary,
               ),
             ),
             const SizedBox(height: 14),
@@ -117,7 +120,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                           'No active routines found',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                            color: palette.textMuted,
                           ),
                         ),
                       ),
@@ -153,15 +156,15 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
-                                              color: AppColors.present.withOpacity(0.15),
+                                              color: palette.present.withOpacity(0.15),
                                               borderRadius: BorderRadius.circular(6),
                                             ),
-                                            child: const Text(
+                                            child: Text(
                                               'Active',
                                               style: TextStyle(
                                                 fontSize: 10,
                                                 fontWeight: FontWeight.w800,
-                                                color: AppColors.present,
+                                                color: palette.present,
                                               ),
                                             ),
                                           ),
@@ -175,7 +178,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                                        color: palette.textMuted,
                                       ),
                                     ),
                                   ],
@@ -212,7 +215,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                                     padding: const EdgeInsets.all(4),
                                     constraints: const BoxConstraints(),
                                     tooltip: 'Delete Routine',
-                                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.alertRed),
+                                    icon: Icon(Icons.delete_outline_rounded, size: 18, color: palette.alert),
                                     onPressed: () => _confirmDelete(context, timetable, tt),
                                   ),
                                 ],
@@ -243,7 +246,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                           'No archived routines',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                            color: palette.textMuted,
                           ),
                         ),
                       ),
@@ -275,7 +278,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                                        color: palette.textMuted,
                                       ),
                                     ),
                                   ],
@@ -301,7 +304,7 @@ class ArchiveTimetablesDialog extends StatelessWidget {
                                     padding: const EdgeInsets.all(4),
                                     constraints: const BoxConstraints(),
                                     tooltip: 'Delete Routine',
-                                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.alertRed),
+                                    icon: Icon(Icons.delete_outline_rounded, size: 18, color: palette.alert),
                                     onPressed: () => _confirmDelete(context, timetable, tt),
                                   ),
                                 ],

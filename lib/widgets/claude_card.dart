@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 class ClaudeCard extends StatelessWidget {
   final Widget child;
@@ -23,36 +23,32 @@ class ClaudeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = backgroundColor ?? (isDark ? AppColors.darkSurface : AppColors.lightSurface);
-    final border = borderColor ?? (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+    final palette = AppPalette.of(context);
+    final bg = backgroundColor ?? palette.surface;
+    final border = borderColor ?? palette.border;
 
-    Widget content = Container(
-      margin: margin,
+    final inner = Padding(
       padding: padding,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: border, width: 1),
-      ),
       child: child,
     );
 
-    if (onTap != null) {
-      return Container(
-        margin: margin,
-        child: Material(
-          color: Colors.transparent,
+    return Padding(
+      padding: margin,
+      child: Material(
+        color: bg,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(borderRadius),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(borderRadius),
-            child: content,
-          ),
+          side: BorderSide(color: border, width: 1),
         ),
-      );
-    }
-
-    return content;
+        clipBehavior: Clip.antiAlias,
+        child: onTap != null
+            ? InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(borderRadius),
+                child: inner,
+              )
+            : inner,
+      ),
+    );
   }
 }

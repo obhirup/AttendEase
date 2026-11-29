@@ -36,11 +36,34 @@ class HolidayService {
     }
 
     if (settings.weeklyHolidays.contains(date.weekday)) {
-      final dayName = DateFormat('EEEE').format(date);
-      return 'Weekly Holiday ($dayName)';
+      return 'Weekly Holiday';
     }
 
     return null;
+  }
+
+  /// Resolves whether attendance should be granted on a holiday date.
+  /// Precedence:
+  /// 1. Explicit per-date override in [AppSettings.holidayAttendanceOverrides]
+  /// 2. Per-holiday [Holiday.grantAttendance] flag if set
+  /// 3. App-wide [AppSettings.grantAttendanceOnHolidays]
+  static bool shouldGrantHolidayAttendance({
+    required DateTime date,
+    required AppSettings settings,
+    required List<Holiday> holidays,
+  }) {
+    final dateStr = formatDate(date);
+    if (settings.holidayAttendanceOverrides.containsKey(dateStr)) {
+      return settings.holidayAttendanceOverrides[dateStr]!;
+    }
+
+    for (final h in holidays) {
+      if (h.date == dateStr && h.grantAttendance != null) {
+        return h.grantAttendance!;
+      }
+    }
+
+    return settings.grantAttendanceOnHolidays;
   }
 
   /// Generates the clear holiday notice banner text requested by user:
@@ -52,7 +75,7 @@ class HolidayService {
   }) {
     final name = getHolidayName(date: date, settings: settings, holidays: holidays);
     if (name != null) {
-      return '🎉 Today is a Holiday: $name. Classes & reminders are paused.';
+      return 'Today is a Holiday: $name. Classes & reminders are paused.';
     }
     return 'No classes scheduled for today.';
   }

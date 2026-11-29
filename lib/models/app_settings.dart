@@ -15,6 +15,24 @@ enum AppColorOption {
 
   Color get color => Color(primaryHex);
 
+  /// Deep tonal accent paired with the warm cream foreground squircle in the adaptive launcher icon.
+  Color get iconForegroundColor {
+    switch (this) {
+      case AppColorOption.irisPastel:
+        return const Color(0xFF4E317A);
+      case AppColorOption.blue:
+        return const Color(0xFF0369A1);
+      case AppColorOption.pastelRed:
+        return const Color(0xFFB91C1C);
+      case AppColorOption.pink:
+        return const Color(0xFF9D174D);
+      case AppColorOption.emerald:
+        return const Color(0xFF047857);
+      case AppColorOption.amber:
+        return const Color(0xFFB45309);
+    }
+  }
+
   static AppColorOption fromName(String? name) {
     if (name == null) return AppColorOption.irisPastel;
     final lower = name.toLowerCase();
@@ -34,6 +52,7 @@ enum AppColorOption {
 class AppSettings {
   final ThemeMode themeMode;
   final AppColorOption activeColor;
+  final AppColorOption appIconColor;
   final Set<int> weeklyHolidays; // 1 = Monday, 7 = Sunday
   final double minimumAttendance; // e.g. 75.0%
   final double targetAttendance; // e.g. 85.0%
@@ -44,11 +63,19 @@ class AppSettings {
   final bool enableMissedClassReminder;
   final int missedReminderMinutesAfter; // 10, 15, 30
   final bool pauseRemindersOnHolidays;
+  final bool grantAttendanceOnHolidays;
+  final Map<String, bool> holidayAttendanceOverrides; // YYYY-MM-DD -> true/false
+  final bool hideNavBarLabels;
+  final bool usePointsSystem;
+  final bool showAttendanceHeatmap;
+  final bool amoledMode;
+  final bool focusMode;
   final String? activeTimetableId;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
     this.activeColor = AppColorOption.irisPastel,
+    this.appIconColor = AppColorOption.irisPastel,
     this.weeklyHolidays = const {7}, // Sunday by default, can unmark or add other days
     this.minimumAttendance = 75.0,
     this.targetAttendance = 85.0,
@@ -59,12 +86,20 @@ class AppSettings {
     this.enableMissedClassReminder = true,
     this.missedReminderMinutesAfter = 10,
     this.pauseRemindersOnHolidays = true,
+    this.grantAttendanceOnHolidays = false,
+    this.holidayAttendanceOverrides = const {},
+    this.hideNavBarLabels = false,
+    this.usePointsSystem = true,
+    this.showAttendanceHeatmap = true,
+    this.amoledMode = false,
+    this.focusMode = false,
     this.activeTimetableId,
   });
 
   Map<String, dynamic> toJson() => {
     'themeMode': themeMode.name,
     'activeColor': activeColor.name,
+    'appIconColor': appIconColor.name,
     'weeklyHolidays': weeklyHolidays.toList(),
     'minimumAttendance': minimumAttendance,
     'targetAttendance': targetAttendance,
@@ -75,6 +110,13 @@ class AppSettings {
     'enableMissedClassReminder': enableMissedClassReminder,
     'missedReminderMinutesAfter': missedReminderMinutesAfter,
     'pauseRemindersOnHolidays': pauseRemindersOnHolidays,
+    'grantAttendanceOnHolidays': grantAttendanceOnHolidays,
+    'holidayAttendanceOverrides': holidayAttendanceOverrides,
+    'hideNavBarLabels': hideNavBarLabels,
+    'usePointsSystem': usePointsSystem,
+    'showAttendanceHeatmap': showAttendanceHeatmap,
+    'amoledMode': amoledMode,
+    'focusMode': focusMode,
     'activeTimetableId': activeTimetableId,
   };
 
@@ -88,9 +130,20 @@ class AppSettings {
             .toSet() ??
         {7};
 
+    final rawOverrides = json['holidayAttendanceOverrides'];
+    final Map<String, bool> parsedOverrides = {};
+    if (rawOverrides is Map) {
+      rawOverrides.forEach((key, value) {
+        if (value is bool) {
+          parsedOverrides[key.toString()] = value;
+        }
+      });
+    }
+
     return AppSettings(
       themeMode: mode,
       activeColor: AppColorOption.fromName(json['activeColor'] as String?),
+      appIconColor: AppColorOption.fromName(json['appIconColor'] as String?),
       weeklyHolidays: weekly,
       minimumAttendance: (json['minimumAttendance'] as num?)?.toDouble() ?? 75.0,
       targetAttendance: (json['targetAttendance'] as num?)?.toDouble() ?? 85.0,
@@ -101,6 +154,13 @@ class AppSettings {
       enableMissedClassReminder: json['enableMissedClassReminder'] as bool? ?? true,
       missedReminderMinutesAfter: json['missedReminderMinutesAfter'] as int? ?? 10,
       pauseRemindersOnHolidays: json['pauseRemindersOnHolidays'] as bool? ?? true,
+      grantAttendanceOnHolidays: json['grantAttendanceOnHolidays'] as bool? ?? false,
+      holidayAttendanceOverrides: parsedOverrides,
+      hideNavBarLabels: json['hideNavBarLabels'] as bool? ?? false,
+      usePointsSystem: json['usePointsSystem'] as bool? ?? true,
+      showAttendanceHeatmap: json['showAttendanceHeatmap'] as bool? ?? true,
+      amoledMode: json['amoledMode'] as bool? ?? false,
+      focusMode: json['focusMode'] as bool? ?? false,
       activeTimetableId: json['activeTimetableId'] as String?,
     );
   }
@@ -108,6 +168,7 @@ class AppSettings {
   AppSettings copyWith({
     ThemeMode? themeMode,
     AppColorOption? activeColor,
+    AppColorOption? appIconColor,
     Set<int>? weeklyHolidays,
     double? minimumAttendance,
     double? targetAttendance,
@@ -118,12 +179,20 @@ class AppSettings {
     bool? enableMissedClassReminder,
     int? missedReminderMinutesAfter,
     bool? pauseRemindersOnHolidays,
+    bool? grantAttendanceOnHolidays,
+    Map<String, bool>? holidayAttendanceOverrides,
+    bool? hideNavBarLabels,
+    bool? usePointsSystem,
+    bool? showAttendanceHeatmap,
+    bool? amoledMode,
+    bool? focusMode,
     String? activeTimetableId,
     bool clearActiveTimetable = false,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
       activeColor: activeColor ?? this.activeColor,
+      appIconColor: appIconColor ?? this.appIconColor,
       weeklyHolidays: weeklyHolidays ?? this.weeklyHolidays,
       minimumAttendance: minimumAttendance ?? this.minimumAttendance,
       targetAttendance: targetAttendance ?? this.targetAttendance,
@@ -134,6 +203,13 @@ class AppSettings {
       enableMissedClassReminder: enableMissedClassReminder ?? this.enableMissedClassReminder,
       missedReminderMinutesAfter: missedReminderMinutesAfter ?? this.missedReminderMinutesAfter,
       pauseRemindersOnHolidays: pauseRemindersOnHolidays ?? this.pauseRemindersOnHolidays,
+      grantAttendanceOnHolidays: grantAttendanceOnHolidays ?? this.grantAttendanceOnHolidays,
+      holidayAttendanceOverrides: holidayAttendanceOverrides ?? this.holidayAttendanceOverrides,
+      hideNavBarLabels: hideNavBarLabels ?? this.hideNavBarLabels,
+      usePointsSystem: usePointsSystem ?? this.usePointsSystem,
+      showAttendanceHeatmap: showAttendanceHeatmap ?? this.showAttendanceHeatmap,
+      amoledMode: amoledMode ?? this.amoledMode,
+      focusMode: focusMode ?? this.focusMode,
       activeTimetableId: clearActiveTimetable ? null : (activeTimetableId ?? this.activeTimetableId),
     );
   }

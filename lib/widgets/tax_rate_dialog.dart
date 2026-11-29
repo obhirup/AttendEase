@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../providers/calculator_provider.dart';
-import '../theme/app_colors.dart';
+import '../theme/claude_theme.dart';
 
 class TaxRateDialog extends StatefulWidget {
   final CalculatorProvider provider;
@@ -47,8 +47,8 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = Theme.of(context).colorScheme.primary;
+    final palette = AppPalette.of(context);
+    final primary = palette.accent;
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -59,7 +59,7 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
           const Text(
             'Tax Rate Settings',
             style: TextStyle(
-              fontFamily: 'serif',
+              fontFamily: 'Lexend',
               fontSize: 20,
               fontWeight: FontWeight.w700,
             ),
@@ -74,7 +74,7 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
             'Set the stored tax percentage used for TAX+ (price with tax) and TAX- (price without tax) calculations.',
             style: TextStyle(
               fontSize: 13,
-              color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+              color: palette.textSecondary,
               height: 1.4,
             ),
           ),
@@ -101,7 +101,7 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
               fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.5,
-              color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+              color: palette.textMuted,
             ),
           ),
           const SizedBox(height: 8),
@@ -113,7 +113,7 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
                 label: Text('$rate%'),
                 backgroundColor: isCurrent ? primary.withOpacity(0.2) : null,
                 side: BorderSide(
-                  color: isCurrent ? primary : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                  color: isCurrent ? primary : palette.border,
                 ),
                 onPressed: () {
                   _controller.text = rate.toString();
@@ -127,7 +127,7 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurfaceSubtle : AppColors.lightSurfaceSubtle,
+              color: palette.surfaceSubtle,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
@@ -139,7 +139,7 @@ class _TaxRateDialogState extends State<TaxRateDialog> {
                     'Casio Shortcut: On MJ-120D, long-press the "%" key on the keypad to program the tax rate directly.',
                     style: TextStyle(
                       fontSize: 11,
-                      color: isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ),

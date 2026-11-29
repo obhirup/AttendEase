@@ -4,6 +4,7 @@ class Holiday {
   final String title;
   final bool isPublic;
   final bool isCustom;
+  final bool? grantAttendance; // null = follow app-wide setting
 
   const Holiday({
     required this.id,
@@ -11,6 +12,7 @@ class Holiday {
     required this.title,
     this.isPublic = false,
     this.isCustom = true,
+    this.grantAttendance,
   });
 
   Map<String, dynamic> toJson() => {
@@ -19,6 +21,7 @@ class Holiday {
     'title': title,
     'isPublic': isPublic,
     'isCustom': isCustom,
+    'grantAttendance': grantAttendance,
   };
 
   factory Holiday.fromJson(Map<String, dynamic> json) => Holiday(
@@ -27,5 +30,25 @@ class Holiday {
     title: json['title'] as String? ?? 'Holiday',
     isPublic: json['isPublic'] as bool? ?? false,
     isCustom: json['isCustom'] as bool? ?? true,
+    grantAttendance: json['grantAttendance'] as bool?,
   );
+
+  Holiday copyWith({
+    String? id,
+    String? date,
+    String? title,
+    bool? isPublic,
+    bool? isCustom,
+    bool? grantAttendance,
+    bool clearGrantAttendance = false,
+  }) {
+    return Holiday(
+      id: id ?? this.id,
+      date: date ?? this.date,
+      title: title ?? this.title,
+      isPublic: isPublic ?? this.isPublic,
+      isCustom: isCustom ?? this.isCustom,
+      grantAttendance: clearGrantAttendance ? null : (grantAttendance ?? this.grantAttendance),
+    );
+  }
 }

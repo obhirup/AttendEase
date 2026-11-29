@@ -5,6 +5,7 @@ import '../models/absence_reason.dart';
 import '../models/holiday.dart';
 import '../models/class_session.dart';
 import '../models/app_settings.dart';
+import '../models/timetable.dart';
 import '../services/storage_service.dart';
 import '../services/holiday_service.dart';
 
@@ -206,6 +207,59 @@ class AttendanceProvider extends ChangeNotifier {
     );
   }
 
+  bool shouldGrantHolidayAttendance(DateTime date, AppSettings settings) {
+    return HolidayService.shouldGrantHolidayAttendance(
+      date: date,
+      settings: settings,
+      holidays: _holidays,
+    );
+  }
+
+  /// Creates or updates a custom holiday on [date] without accidentally removing an existing one.
+  Future<void> setCustomHoliday(
+    DateTime date, {
+    required String title,
+    bool? grantAttendance,
+    bool updateGrantAttendance = false,
+  }) async {
+    final dateStr = formatDate(date);
+    final idx = _holidays.indexWhere((h) => h.date == dateStr);
+    final resolvedTitle = title.trim().isEmpty ? 'Holiday' : title.trim();
+
+    if (idx != -1) {
+      _holidays[idx] = _holidays[idx].copyWith(
+        title: resolvedTitle,
+        grantAttendance: updateGrantAttendance ? grantAttendance : _holidays[idx].grantAttendance,
+        clearGrantAttendance: updateGrantAttendance && grantAttendance == null,
+      );
+    } else {
+      _holidays.add(
+        Holiday(
+          id: 'h_${DateTime.now().millisecondsSinceEpoch}',
+          date: dateStr,
+          title: resolvedTitle,
+          isPublic: false,
+          isCustom: true,
+          grantAttendance: grantAttendance,
+        ),
+      );
+    }
+    notifyListeners();
+    await _storageService.saveHolidays(_holidays);
+  }
+
+  Future<void> setHolidayGrantFlag(DateTime date, bool? grantAttendance) async {
+    final dateStr = formatDate(date);
+    final idx = _holidays.indexWhere((h) => h.date == dateStr);
+    if (idx == -1) return;
+    _holidays[idx] = _holidays[idx].copyWith(
+      grantAttendance: grantAttendance,
+      clearGrantAttendance: grantAttendance == null,
+    );
+    notifyListeners();
+    await _storageService.saveHolidays(_holidays);
+  }
+
   /// Mark or unmark a date as a custom holiday
   Future<void> toggleHoliday(DateTime date, {String title = 'Holiday'}) async {
     final dateStr = formatDate(date);
@@ -250,16 +304,167 @@ class AttendanceProvider extends ChangeNotifier {
 
   // --- Combined Dashboard & Statistics Calculation ---
 
-  AttendanceStatsSummary calculateStatistics({
+  /// Returns all conducted attendance records after applying timetable scope,
+  /// Phase 4 holiday exclusions, and holiday attendance grant overrides.
+  List<AttendanceRecord> getEffectiveConductedRecords({
     required AppSettings settings,
     String? filterTimetableId,
+    List<Timetable> timetables = const [],
+    DateTime? referenceDate,
   }) {
     // Filter records for active timetable if requested
     final filtered = filterTimetableId != null && filterTimetableId.isNotEmpty
         ? _records.where((r) => r.timetableId == filterTimetableId || r.timetableId.isEmpty).toList()
         : _records;
 
-    final conducted = filtered.where((r) => r.isConducted).toList();
+    final now = referenceDate ?? DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final List<AttendanceRecord> conducted = [];
+    final Set<String> countedSessionDates = {};
+
+    for (final r in filtered) {
+      if (!r.isConducted) continue;
+
+      final recDate = DateTime.tryParse(r.date);
+      if (recDate != null &&
+          HolidayService.isHoliday(
+            date: recDate,
+            settings: settings,
+            holidays: _holidays,
+          )) {
+        final grantForDay = HolidayService.shouldGrantHolidayAttendance(
+          date: recDate,
+          settings: settings,
+          holidays: _holidays,
+        );
+        // Exclude holiday records unless attendance is explicitly granted for that holiday.
+        if (!grantForDay) continue;
+      }
+
+      conducted.add(r);
+      countedSessionDates.add('${r.classSessionId}|${r.date}');
+    }
+
+    // Grant automatic Present credit for scheduled classes on past/today holidays
+    // when global grantAttendanceOnHolidays is enabled or per-holiday override is true.
+    final scopedTimetables = filterTimetableId != null && filterTimetableId.isNotEmpty
+        ? timetables.where((t) => t.id == filterTimetableId).toList()
+        : timetables;
+
+    for (final tt in scopedTimetables) {
+      if (tt.sessions.isEmpty) continue;
+
+      var startDate = DateTime(tt.createdAt.year, tt.createdAt.month, tt.createdAt.day);
+      for (final r in filtered) {
+        if (r.timetableId == tt.id || r.timetableId.isEmpty) {
+          final parsed = DateTime.tryParse(r.date);
+          if (parsed != null) {
+            final dOnly = DateTime(parsed.year, parsed.month, parsed.day);
+            if (dOnly.isBefore(startDate)) {
+              startDate = dOnly;
+            }
+          }
+        }
+      }
+
+      final Set<DateTime> candidateDates = {};
+      if (!startDate.isAfter(today)) {
+        for (var d = startDate; !d.isAfter(today); d = d.add(const Duration(days: 1))) {
+          candidateDates.add(d);
+        }
+      }
+
+      // Also include any explicit per-date holiday overrides or Holiday entries with grantAttendance == true.
+      for (final entry in settings.holidayAttendanceOverrides.entries) {
+        if (!entry.value) continue;
+        final parsed = DateTime.tryParse(entry.key);
+        if (parsed == null) continue;
+        final dOnly = DateTime(parsed.year, parsed.month, parsed.day);
+        if (!dOnly.isAfter(today)) {
+          candidateDates.add(dOnly);
+        }
+      }
+      for (final h in _holidays) {
+        if (h.grantAttendance != true) continue;
+        final parsed = DateTime.tryParse(h.date);
+        if (parsed == null) continue;
+        final dOnly = DateTime(parsed.year, parsed.month, parsed.day);
+        if (!dOnly.isAfter(today)) {
+          candidateDates.add(dOnly);
+        }
+      }
+
+      for (final date in candidateDates) {
+        if (!HolidayService.isHoliday(date: date, settings: settings, holidays: _holidays)) {
+          continue;
+        }
+        if (!HolidayService.shouldGrantHolidayAttendance(
+          date: date,
+          settings: settings,
+          holidays: _holidays,
+        )) {
+          continue;
+        }
+
+        final dateStr = formatDate(date);
+        for (final session in tt.sessions) {
+          if (session.dayOfWeek != date.weekday) continue;
+          final key = '${session.id}|$dateStr';
+          if (countedSessionDates.contains(key)) continue;
+
+          countedSessionDates.add(key);
+          conducted.add(
+            AttendanceRecord(
+              id: 'holiday_grant_${session.id}_$dateStr',
+              timetableId: tt.id,
+              classSessionId: session.id,
+              date: dateStr,
+              subject: session.subject,
+              status: AttendanceStatus.present,
+              points: session.defaultPoints,
+              lateWeight: settings.lateAttendanceWeight,
+              updatedAt: date,
+            ),
+          );
+        }
+      }
+    }
+
+    return conducted;
+  }
+
+  AttendanceStatsSummary calculateStatistics({
+    required AppSettings settings,
+    String? filterTimetableId,
+    List<Timetable> timetables = const [],
+    DateTime? referenceDate,
+  }) {
+    final conducted = getEffectiveConductedRecords(
+      settings: settings,
+      filterTimetableId: filterTimetableId,
+      timetables: timetables,
+      referenceDate: referenceDate,
+    );
+
+    final bool usePoints = settings.usePointsSystem;
+    double effectiveEarnedPoints(AttendanceRecord r) {
+      if (usePoints) return r.earnedPoints;
+      switch (r.status) {
+        case AttendanceStatus.present:
+        case AttendanceStatus.late:
+          // When points system is disabled, any legacy Late record counts cleanly as 1.0 (Present).
+          return 1.0;
+        case AttendanceStatus.absent:
+        case AttendanceStatus.notMarked:
+          return 0.0;
+      }
+    }
+
+    double effectiveMaxPoints(AttendanceRecord r) {
+      if (!r.isConducted) return 0.0;
+      return usePoints ? r.maxPoints : 1.0;
+    }
 
     double totalAttendedPoints = 0.0;
     double totalConductedPoints = 0.0;
@@ -270,11 +475,15 @@ class AttendanceProvider extends ChangeNotifier {
     final Map<String, List<AttendanceRecord>> bySubject = {};
 
     for (final r in conducted) {
-      totalAttendedPoints += r.earnedPoints;
-      totalConductedPoints += r.maxPoints;
+      totalAttendedPoints += effectiveEarnedPoints(r);
+      totalConductedPoints += effectiveMaxPoints(r);
 
-      if (r.status == AttendanceStatus.present) totalPresent++;
-      if (r.status == AttendanceStatus.late) totalLate++;
+      if (r.status == AttendanceStatus.present || (!usePoints && r.status == AttendanceStatus.late)) {
+        totalPresent++;
+      }
+      if (usePoints && r.status == AttendanceStatus.late) {
+        totalLate++;
+      }
       if (r.status == AttendanceStatus.absent) totalAbsent++;
 
       final sub = r.subject.trim();
@@ -338,10 +547,14 @@ class AttendanceProvider extends ChangeNotifier {
       int sAbs = 0;
 
       for (final r in subRecords) {
-        subAttended += r.earnedPoints;
-        subConducted += r.maxPoints;
-        if (r.status == AttendanceStatus.present) sPres++;
-        if (r.status == AttendanceStatus.late) sLate++;
+        subAttended += effectiveEarnedPoints(r);
+        subConducted += effectiveMaxPoints(r);
+        if (r.status == AttendanceStatus.present || (!usePoints && r.status == AttendanceStatus.late)) {
+          sPres++;
+        }
+        if (usePoints && r.status == AttendanceStatus.late) {
+          sLate++;
+        }
         if (r.status == AttendanceStatus.absent) sAbs++;
       }
 

@@ -37,7 +37,7 @@ class _AddEditTimetableDialogState extends State<AddEditTimetableDialog> {
     return AlertDialog(
       title: Text(
         widget.isRename ? 'Rename Timetable' : 'Create New Timetable',
-        style: const TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w700),
+        style: const TextStyle(fontFamily: 'Lexend', fontWeight: FontWeight.w700),
       ),
       content: Form(
         key: _formKey,
@@ -46,7 +46,7 @@ class _AddEditTimetableDialogState extends State<AddEditTimetableDialog> {
           autofocus: true,
           decoration: const InputDecoration(
             labelText: 'Timetable Name',
-            hintText: 'e.g. Semester 5 Routine, Lab Schedule',
+            hintText: 'e.g. Semester 5',
           ),
           validator: (val) {
             if (val == null || val.trim().isEmpty) return 'Please enter a name';
