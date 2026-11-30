@@ -88,6 +88,8 @@ fun RoutineScreen(
     onOpenManageTimetables: () -> Unit,
     onAddClassClick: (dayOfWeek: Int) -> Unit,
     onEditClassClick: (ClassSession) -> Unit,
+    onAddNextClassClick: (ClassSession) -> Unit,
+    onCopyClassClick: (ClassSession) -> Unit,
     onCopyDayClick: (dayOfWeek: Int, sessions: List<ClassSession>) -> Unit,
     onDeleteClassSession: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -523,6 +525,8 @@ fun RoutineScreen(
                                     usePointsSystem = uiState.settings.usePointsSystem,
                                     onOverview = { sessionPendingOverview = session },
                                     onEdit = { onEditClassClick(session) },
+                                    onAddNextClass = { onAddNextClassClick(session) },
+                                    onCopy = { onCopyClassClick(session) },
                                     onDelete = { sessionPendingDelete = session },
                                 )
                             }

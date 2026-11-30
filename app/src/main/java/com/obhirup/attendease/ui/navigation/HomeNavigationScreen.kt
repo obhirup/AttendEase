@@ -3,9 +3,20 @@ package com.obhirup.attendease.ui.navigation
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,14 +24,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.obhirup.attendease.data.model.ClassSession
+import com.obhirup.attendease.domain.NextClassResult
 import com.obhirup.attendease.ui.components.AppTransitions
+import kotlinx.coroutines.launch
 import com.obhirup.attendease.ui.screens.attendance.AttendanceHistoryScreen
 import com.obhirup.attendease.ui.screens.attendance.DailyAttendanceScreen
 import com.obhirup.attendease.ui.screens.catalog.SubjectsTeachersScreen
@@ -82,6 +98,15 @@ fun HomeNavigationScreen(
     val saveableStateHolder = rememberSaveableStateHolder()
     val scrollController = remember { NavBarScrollController() }
     val tabScrollableMap = remember { mutableStateMapOf<Int, Boolean>() }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    fun showFeedback(message: String) {
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     var showCalendarOverlay by remember { mutableStateOf(false) }
     var showSubjectsTeachersOverlay by remember { mutableStateOf(false) }
@@ -192,6 +217,28 @@ fun HomeNavigationScreen(
                             editingSession = session
                             classDialogDayOfWeek = session.dayOfWeek
                             showClassDialog = true
+                        },
+                        onAddNextClassClick = { session ->
+                            viewModel.scheduleNextClass(session) { result ->
+                                val msg = when (result) {
+                                    is NextClassResult.Success ->
+                                        "Added ${result.session.subject} (${result.session.timeFormatted})"
+                                    is NextClassResult.EndOfDayReached ->
+                                        "Cannot add next class — fewer than 5 minutes left in the day."
+                                    is NextClassResult.Conflict ->
+                                        "${session.subject} already exists at ${result.conflictingSession.timeFormatted}."
+                                }
+                                showFeedback(msg)
+                            }
+                        },
+                        onCopyClassClick = { session ->
+                            val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
+                            copyRequest = CopyDialogRequest(
+                                sourceTimetableId = ttId,
+                                sourceDayOfWeek = session.dayOfWeek,
+                                daySessions = emptyList(),
+                                singleSession = session,
+                            )
                         },
                         onCopyDayClick = { dayOfWeek, sessions ->
                             val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
@@ -503,6 +550,38 @@ fun HomeNavigationScreen(
                 onDeleteRecord = viewModel::deleteAttendanceRecord,
             )
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = if (showNavBar) 88.dp else 16.dp,
+                ),
+        ) { data ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = palette.surface,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.border),
+                shadowElevation = if (palette.amoledMode || palette.monochromeMode || palette.disableTranslucency) {
+                    0.dp
+                } else {
+                    6.dp
+                },
+                tonalElevation = 0.dp,
+            ) {
+                Text(
+                    text = data.visuals.message,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.textPrimary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+        }
     }
 
     if (showBackupRestoreDialog) {
@@ -559,12 +638,34 @@ fun HomeNavigationScreen(
             daySessions = req.daySessions,
             singleSession = req.singleSession,
             onDismiss = { copyRequest = null },
-            onConfirmCopy = { sourceSessions, targetDays, mode, targetTimetableId ->
+            onConfirmCopy = { sourceSessions, targetDays, mode, targetTimetableId, sameDayCustomTime ->
+                val effectiveSourceDay = if (targetTimetableId == req.sourceTimetableId) {
+                    req.sourceDayOfWeek
+                } else {
+                    null
+                }
                 viewModel.copySessionsToDays(
                     sourceSessions = sourceSessions,
                     targetDays = targetDays,
                     mode = mode,
                     targetTimetableId = targetTimetableId,
+                    sourceDayOfWeek = effectiveSourceDay,
+                    sameDayCustomTime = sameDayCustomTime,
+                    onResult = { result ->
+                        val inserted = result.insertedCount
+                        val skipped = result.skippedConflictCount + result.skippedEndOfDayCount
+                        val msg = when {
+                            inserted > 0 && skipped == 0 ->
+                                "Copied $inserted ${if (inserted == 1) "class" else "classes"}."
+                            inserted > 0 ->
+                                "Copied $inserted ${if (inserted == 1) "class" else "classes"} ($skipped skipped)."
+                            result.skippedEndOfDayCount > 0 && result.skippedConflictCount == 0 ->
+                                "No classes copied — shifted times exceed 11:59 PM."
+                            else ->
+                                "No new classes copied — matching classes already exist."
+                        }
+                        showFeedback(msg)
+                    },
                 )
                 copyRequest = null
             },

@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreTime
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,6 +53,8 @@ fun ClassSessionCard(
     usePointsSystem: Boolean,
     onOverview: () -> Unit,
     onEdit: () -> Unit,
+    onAddNextClass: () -> Unit,
+    onCopy: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -155,6 +159,48 @@ fun ClassSessionCard(
                         onClick = {
                             menuExpanded = false
                             onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreTime,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Add Next Class",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textPrimary,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onAddNextClass()
+                        },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Copy",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textPrimary,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onCopy()
                         },
                     )
                     DropdownMenuItem(

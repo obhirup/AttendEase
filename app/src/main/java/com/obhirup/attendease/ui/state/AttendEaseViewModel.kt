@@ -24,8 +24,10 @@ import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.AttendanceCalculator
 import com.obhirup.attendease.domain.AttendanceStatsSummary
 import com.obhirup.attendease.domain.CopyMergeMode
+import com.obhirup.attendease.domain.CopyRoutineResult
 import com.obhirup.attendease.domain.HeatmapGrid
 import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.domain.NextClassResult
 import com.obhirup.attendease.domain.sortedAlphabetically
 import com.obhirup.attendease.notifications.NotificationScheduler
 import java.time.LocalDate
@@ -437,22 +439,54 @@ class AttendEaseViewModel(
         }
     }
 
+    suspend fun scheduleNextClassSync(
+        session: ClassSession,
+        timetableId: String? = uiState.value.activeTimetable?.id,
+    ): NextClassResult? {
+        val targetId = timetableId ?: return null
+        return attendanceRepository.addNextClassSession(
+            timetableId = targetId,
+            sourceSession = session,
+            defaultClassDurationMinutes = settings.value.defaultClassDurationMinutes,
+        )
+    }
+
+    fun scheduleNextClass(
+        session: ClassSession,
+        timetableId: String? = uiState.value.activeTimetable?.id,
+        onComplete: ((NextClassResult) -> Unit)? = null,
+    ) {
+        val targetId = timetableId ?: return
+        viewModelScope.launch {
+            val result = scheduleNextClassSync(session, targetId)
+            if (result != null) {
+                onComplete?.invoke(result)
+            }
+        }
+    }
+
     fun copySessionsToDays(
         sourceSessions: List<ClassSession>,
         targetDays: Collection<Int>,
         mode: CopyMergeMode = CopyMergeMode.ADD,
         targetTimetableId: String? = uiState.value.activeTimetable?.id,
+        sourceDayOfWeek: Int? = null,
+        sameDayCustomTime: Pair<Int, Int>? = null,
+        onResult: ((CopyRoutineResult) -> Unit)? = null,
         onComplete: ((Int) -> Unit)? = null,
     ) {
         val targetId = targetTimetableId ?: return
         viewModelScope.launch {
-            val inserted = attendanceRepository.copySessionsToDays(
+            val result = attendanceRepository.copySessionsWithReport(
                 targetTimetableId = targetId,
                 sourceSessions = sourceSessions,
                 targetDays = targetDays,
                 mode = mode,
+                sourceDayOfWeek = sourceDayOfWeek,
+                sameDayCustomTime = sameDayCustomTime,
             )
-            onComplete?.invoke(inserted)
+            onResult?.invoke(result)
+            onComplete?.invoke(result.insertedCount)
         }
     }
 

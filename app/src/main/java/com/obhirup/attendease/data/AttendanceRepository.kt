@@ -10,8 +10,12 @@ import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
 import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.CopyMergeMode
+import com.obhirup.attendease.domain.CopyRoutineResult
+import com.obhirup.attendease.domain.DEFAULT_CLASS_DURATION_MINUTES
 import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.domain.NextClassResult
 import com.obhirup.attendease.domain.RoutineCopier
+import com.obhirup.attendease.domain.buildNextClassSession
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,13 +178,70 @@ class AttendanceRepository(
         }
     }
 
+    suspend fun addNextClassSession(
+        timetableId: String,
+        sourceSession: ClassSession,
+        defaultClassDurationMinutes: Int = DEFAULT_CLASS_DURATION_MINUTES,
+    ): NextClassResult? = mutate { current ->
+        var outcome: NextClassResult? = null
+        val updatedTimetables = current.timetables.map { tt ->
+            if (tt.id == timetableId) {
+                val daySessions = tt.sessionsForDay(sourceSession.dayOfWeek)
+                val allIds = tt.sessions.mapTo(mutableSetOf()) { it.id }
+                val res = buildNextClassSession(
+                    sourceSession = sourceSession,
+                    existingDaySessions = daySessions,
+                    defaultClassDurationMinutes = defaultClassDurationMinutes,
+                    existingSessionIds = allIds,
+                )
+                outcome = res
+                if (res is NextClassResult.Success) {
+                    val sorted = (tt.sessions + res.session).sortedWith(
+                        compareBy<ClassSession> { it.dayOfWeek }
+                            .thenBy { it.startHour }
+                            .thenBy { it.startMinute }
+                            .thenBy { it.endHour }
+                            .thenBy { it.endMinute },
+                    )
+                    tt.copy(sessions = sorted)
+                } else {
+                    tt
+                }
+            } else {
+                tt
+            }
+        }
+        current.copy(timetables = updatedTimetables) to outcome
+    }
+
     suspend fun copySessionsToDays(
         targetTimetableId: String,
         sourceSessions: List<ClassSession>,
         targetDays: Collection<Int>,
         mode: CopyMergeMode = CopyMergeMode.ADD,
-    ): Int = mutate { current ->
-        var inserted = 0
+        sourceDayOfWeek: Int? = null,
+        sameDayCustomTime: Pair<Int, Int>? = null,
+    ): Int = copySessionsWithReport(
+        targetTimetableId = targetTimetableId,
+        sourceSessions = sourceSessions,
+        targetDays = targetDays,
+        mode = mode,
+        sourceDayOfWeek = sourceDayOfWeek,
+        sameDayCustomTime = sameDayCustomTime,
+    ).insertedCount
+
+    suspend fun copySessionsWithReport(
+        targetTimetableId: String,
+        sourceSessions: List<ClassSession>,
+        targetDays: Collection<Int>,
+        mode: CopyMergeMode = CopyMergeMode.ADD,
+        sourceDayOfWeek: Int? = null,
+        sameDayCustomTime: Pair<Int, Int>? = null,
+    ): CopyRoutineResult = mutate { current ->
+        var copyResult = CopyRoutineResult(
+            updatedTimetable = Timetable(id = targetTimetableId),
+            insertedCount = 0,
+        )
         val updatedTimetables = current.timetables.map { tt ->
             if (tt.id == targetTimetableId) {
                 val result = RoutineCopier.copySessionsToDays(
@@ -188,14 +249,24 @@ class AttendanceRepository(
                     sourceSessions = sourceSessions,
                     targetDays = targetDays,
                     mode = mode,
+                    sourceDayOfWeek = sourceDayOfWeek,
+                    sameDayCustomTime = sameDayCustomTime,
                 )
-                inserted = result.insertedCount
-                result.updatedTimetable
+                val sorted = result.updatedTimetable.sessions.sortedWith(
+                    compareBy<ClassSession> { it.dayOfWeek }
+                        .thenBy { it.startHour }
+                        .thenBy { it.startMinute }
+                        .thenBy { it.endHour }
+                        .thenBy { it.endMinute },
+                )
+                val sortedTt = result.updatedTimetable.copy(sessions = sorted)
+                copyResult = result.copy(updatedTimetable = sortedTt)
+                sortedTt
             } else {
                 tt
             }
         }
-        current.copy(timetables = updatedTimetables) to inserted
+        current.copy(timetables = updatedTimetables) to copyResult
     }
 
     // --- Attendance CRUD ---
