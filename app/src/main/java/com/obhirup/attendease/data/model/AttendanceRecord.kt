@@ -1,5 +1,6 @@
 package com.obhirup.attendease.data.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -82,6 +83,7 @@ object AttendanceStatusSerializer : KSerializer<AttendanceStatus> {
         AttendanceStatus.fromString(decoder.decodeString())
 }
 
+@Immutable
 @Serializable
 data class AttendanceRecord(
     val id: String = "",

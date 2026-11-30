@@ -140,6 +140,7 @@ fun AttendanceHistoryScreen(
 
     val isCalendar = viewMode == HistoryViewMode.CALENDAR
     val listState = rememberLazyListState()
+    val statusScrollState = rememberScrollState()
     val heatmapScrollState = rememberScrollState()
     val calendarScrollState = rememberScrollState()
 
@@ -309,7 +310,7 @@ fun AttendanceHistoryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(statusScrollState),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -525,12 +526,24 @@ private fun HistoryListView(
         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(items = records, key = { it.id }) { rec ->
+        items(
+            items = records,
+            key = { it.id },
+            contentType = { "history_record" },
+        ) { rec ->
             val parsedDate = remember(rec.date) { HolidayPolicy.parseLocalDate(rec.date) }
             val formattedDate = parsedDate?.format(dateDisplayFmt) ?: rec.date
-            val isExcludedHoliday = parsedDate != null &&
-                HolidayPolicy.isHoliday(parsedDate, uiState.settings, uiState.store.holidays) &&
-                !HolidayPolicy.shouldGrantHolidayAttendance(parsedDate, uiState.settings, uiState.store.holidays)
+            val isExcludedHoliday = remember(
+                parsedDate,
+                uiState.settings.weeklyHolidays,
+                uiState.settings.grantAttendanceOnHolidays,
+                uiState.settings.holidayAttendanceOverrides,
+                uiState.store.holidays,
+            ) {
+                parsedDate != null &&
+                    HolidayPolicy.isHoliday(parsedDate, uiState.settings, uiState.store.holidays) &&
+                    !HolidayPolicy.shouldGrantHolidayAttendance(parsedDate, uiState.settings, uiState.store.holidays)
+            }
             val displayStatus = uiState.effectiveStatusForDisplay(rec)
 
             AppCard(
@@ -719,6 +732,12 @@ private fun HistoryCalendarView(
 
     val daysInMonth = calendarMonth.lengthOfMonth()
     val firstDayOfWeek = calendarMonth.atDay(1).dayOfWeek.value // 1=Mon..7=Sun
+    val conductedRecordsByDate = remember(uiState.store.records) {
+        uiState.store.records
+            .asSequence()
+            .filter { it.isConducted }
+            .groupBy { it.date }
+    }
 
     Column(
         modifier = Modifier
@@ -801,9 +820,7 @@ private fun HistoryCalendarView(
                             val dayNumber = dayOffset + 1
                             val dayDate = calendarMonth.atDay(dayNumber)
                             val dateStr = HolidayPolicy.formatDate(dayDate)
-                            val dayRecords = uiState.store.records.filter {
-                                it.date == dateStr && it.isConducted
-                            }
+                            val dayRecords = conductedRecordsByDate[dateStr].orEmpty()
                             val isHoliday = HolidayPolicy.isHoliday(
                                 date = dayDate,
                                 settings = uiState.settings,

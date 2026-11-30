@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
+import com.obhirup.attendease.domain.formatPointsBadgeText
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppDropdownMenu
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
@@ -125,12 +126,6 @@ fun ClassSessionCard(
                 SessionTimeRoomRow(session = session)
                 if (usePointsSystem) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    val ptsVal = if (session.defaultPoints == session.defaultPoints.toLong().toDouble()) {
-                        session.defaultPoints.toLong().toString()
-                    } else {
-                        session.defaultPoints.toString()
-                    }
-                    val suffix = if (session.defaultPoints > 1.0) "pts" else "pt"
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -138,7 +133,7 @@ fun ClassSessionCard(
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = "$ptsVal $suffix",
+                            text = formatPointsBadgeText(session.defaultPoints),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,

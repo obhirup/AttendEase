@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.domain.HolidayPolicy
 import com.obhirup.attendease.domain.WeekdayLabels
+import com.obhirup.attendease.domain.formatPointsBadgeText
 import com.obhirup.attendease.domain.pruneSelection
 import com.obhirup.attendease.domain.sortedChronologically
 import com.obhirup.attendease.domain.toggleSelectAll
@@ -92,8 +93,11 @@ fun RoutineCalendarView(
     var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val activeTimetable = uiState.activeTimetable
+    val sessionsByWeekday = remember(activeTimetable) {
+        (1..7).associateWith { day -> activeTimetable?.sessionsForDay(day).orEmpty() }
+    }
     val selectedWeekday = selectedDate.dayOfWeek.value
-    val selectedDaySessions = activeTimetable?.sessionsForDay(selectedWeekday).orEmpty()
+    val selectedDaySessions = sessionsByWeekday[selectedWeekday].orEmpty()
     val isSelectionMode = selectedSessionIds.isNotEmpty()
     val allDaySelected = selectedDaySessions.isNotEmpty() &&
         selectedDaySessions.all { it.id in selectedSessionIds }
@@ -123,15 +127,10 @@ fun RoutineCalendarView(
         holidays = uiState.store.holidays,
     )
 
-    val monthTitle = remember(displayedMonth) {
-        displayedMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
-    }
-    val selectedDateLabel = remember(selectedDate) {
-        selectedDate.format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault()))
-    }
-    val selectedDayShort = remember(selectedDate) {
-        selectedDate.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
-    }
+    val monthTitleFmt = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
+    val selectedDateFmt = remember { DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault()) }
+    val monthTitle = remember(displayedMonth) { displayedMonth.format(monthTitleFmt) }
+    val selectedDateLabel = remember(selectedDate) { selectedDate.format(selectedDateFmt) }
 
     val firstDayOffset = displayedMonth.atDay(1).dayOfWeek.value - 1
     val daysInMonth = displayedMonth.lengthOfMonth()
@@ -272,7 +271,7 @@ fun RoutineCalendarView(
                                     Spacer(modifier = Modifier.weight(1f))
                                 } else {
                                     val cellDate = displayedMonth.atDay(dayOffset + 1)
-                                    val daySessions = activeTimetable?.sessionsForDay(cellDate.dayOfWeek.value).orEmpty()
+                                    val daySessions = sessionsByWeekday[cellDate.dayOfWeek.value].orEmpty()
                                     val isHoliday = HolidayPolicy.isHoliday(
                                         date = cellDate,
                                         settings = uiState.settings,
@@ -437,8 +436,6 @@ fun RoutineCalendarView(
                                     SessionTimeRoomRow(session = session)
                                     if (uiState.settings.usePointsSystem) {
                                         Spacer(modifier = Modifier.height(5.dp))
-                                        val ptsVal = session.defaultPoints.toLong()
-                                        val suffix = if (session.defaultPoints > 1.0) "pts" else "pt"
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(10.dp))
@@ -446,7 +443,7 @@ fun RoutineCalendarView(
                                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                                         ) {
                                             Text(
-                                                text = "$ptsVal $suffix",
+                                                text = formatPointsBadgeText(session.defaultPoints),
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,

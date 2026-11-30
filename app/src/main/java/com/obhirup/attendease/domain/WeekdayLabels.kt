@@ -2,7 +2,7 @@ package com.obhirup.attendease.domain
 
 /**
  * Canonical ISO weekday (1 = Monday .. 7 = Sunday) display labels shared across
- * Routine tabs, Routine calendar, Copy Routine, and Holiday configuration screens.
+ * Timetable tabs, Timetable calendar, Copy Timetable, and Holiday configuration screens.
  */
 object WeekdayLabels {
     val ShortNames: List<String> = listOf("Mon", "Tue", "Wed", "Thurs", "Fri", "Sat", "Sun")

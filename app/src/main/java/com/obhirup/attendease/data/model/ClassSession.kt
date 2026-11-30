@@ -1,8 +1,10 @@
 package com.obhirup.attendease.data.model
 
+import androidx.compose.runtime.Immutable
 import com.obhirup.attendease.ui.theme.AppColors
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class ClassSession(
     val id: String = "",

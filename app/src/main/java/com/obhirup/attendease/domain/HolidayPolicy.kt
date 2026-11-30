@@ -10,7 +10,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Holiday classification and attendance-grant precedence rules matching Flutter `HolidayService`.
+ * Holiday classification and attendance-grant precedence rules.
  */
 object HolidayPolicy {
 
@@ -90,22 +90,6 @@ object HolidayPolicy {
         }
 
         return settings.grantAttendanceOnHolidays
-    }
-
-    /**
-     * Generates the emoji-free holiday banner text matching Flutter `HolidayService.getHolidayBannerText`.
-     */
-    fun getHolidayBannerText(
-        date: LocalDate,
-        settings: AppSettings,
-        holidays: List<Holiday>,
-    ): String {
-        val name = getHolidayName(date, settings, holidays)
-        return if (name != null) {
-            "Today is a Holiday: $name. Classes & reminders are paused."
-        } else {
-            "No classes in timetable for today."
-        }
     }
 
     fun defaultPublicHolidays(year: Int = LocalDate.now().year): List<Holiday> = listOf(

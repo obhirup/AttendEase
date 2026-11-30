@@ -486,7 +486,9 @@ fun RoutineScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) { pageIndex ->
                     val dayOfWeek = pageIndex + 1
-                    val sessions = activeTimetable.sessionsForDay(dayOfWeek)
+                    val sessions = remember(activeTimetable, dayOfWeek) {
+                        activeTimetable.sessionsForDay(dayOfWeek)
+                    }
                     val listState = rememberLazyListState()
                     val canScroll = listState.canScrollForward || listState.canScrollBackward
 
@@ -531,7 +533,7 @@ fun RoutineScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            item(key = "day_header_$dayOfWeek") {
+                            item(key = "day_header_$dayOfWeek", contentType = "day_header") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -576,7 +578,11 @@ fun RoutineScreen(
                                 }
                             }
 
-                            items(items = sessions, key = { it.id }) { session ->
+                            items(
+                                items = sessions,
+                                key = { it.id },
+                                contentType = { "timetable_class_card" },
+                            ) { session ->
                                 val resolvedSubject = uiState.findSubject(session.subjectId, session.subject)
                                 val resolvedTeacher = session.teacherId?.let { uiState.teacherById(it) }
                                 ClassSessionCard(

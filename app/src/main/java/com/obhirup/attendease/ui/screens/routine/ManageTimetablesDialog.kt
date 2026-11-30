@@ -525,7 +525,10 @@ private fun TimetableManagerRow(
     }
 }
 
+private val TIMETABLE_MONTH_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
+
 private fun formatMonthYear(createdAt: String): String {
     val date = HolidayPolicy.parseLocalDate(createdAt) ?: return "Recently"
-    return date.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
+    return date.format(TIMETABLE_MONTH_FORMATTER)
 }

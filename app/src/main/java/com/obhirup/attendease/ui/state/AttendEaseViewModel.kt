@@ -1,5 +1,6 @@
 package com.obhirup.attendease.ui.state
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -58,6 +59,7 @@ enum class AppTab(val index: Int, val navLabel: String, val screenTitle: String)
     }
 }
 
+@Immutable
 data class DailyAttendanceViewState(
     val date: LocalDate,
     val timetableId: String,
@@ -70,6 +72,7 @@ data class DailyAttendanceViewState(
     val grantHolidayAttendance: Boolean,
 )
 
+@Immutable
 data class DashboardViewState(
     val selectedFilterId: String,
     val stats: AttendanceStatsSummary,
@@ -77,6 +80,7 @@ data class DashboardViewState(
     val heatmapGrid: HeatmapGrid,
 )
 
+@Immutable
 data class AttendEaseUiState(
     val settings: AppSettings = AppSettings(),
     val store: AttendanceStoreState = AttendanceStoreState(),
@@ -355,7 +359,7 @@ class AttendEaseViewModel(
         _activeTabIndex.value = tab.index
     }
 
-    // --- Timetable / Schedule CRUD ---
+    // --- Timetable CRUD ---
 
     fun createTimetable(name: String, onCreated: ((Timetable) -> Unit)? = null) {
         viewModelScope.launch {
@@ -744,10 +748,6 @@ class AttendEaseViewModel(
 
     fun setGrantAttendanceOnHolidays(grant: Boolean) {
         viewModelScope.launch { settingsRepository.setGrantAttendanceOnHolidays(grant) }
-    }
-
-    fun setHolidayAttendanceOverride(dateStr: String, grant: Boolean?) {
-        viewModelScope.launch { settingsRepository.setHolidayAttendanceOverride(dateStr, grant) }
     }
 
     fun setClassReminder(enabled: Boolean, leadMinutes: Int) {

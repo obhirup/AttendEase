@@ -124,19 +124,17 @@ fun DailyAttendanceScreen(
         today.plusDays(1) -> "Tomorrow, "
         else -> ""
     }
-    val dayOfWeekText = remember(selectedDate) {
-        selectedDate.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()))
-    }
-    val fullDateText = remember(selectedDate) {
-        selectedDate.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.getDefault()))
-    }
+    val dayOfWeekFmt = remember { DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()) }
+    val fullDateFmt = remember { DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.getDefault()) }
+    val dayOfWeekText = remember(selectedDate) { selectedDate.format(dayOfWeekFmt) }
+    val fullDateText = remember(selectedDate) { selectedDate.format(fullDateFmt) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background),
     ) {
-        // Header: fixed non-collapsing bar with NO active routine subtitle
+        // Fixed header without active timetable subtitle
         GradientAppBar(
             title = "Daily Attendance",
             actions = {
@@ -279,7 +277,7 @@ fun DailyAttendanceScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (dailyState.isHoliday) {
-                item(key = "holiday_banner") {
+                item(key = "holiday_banner", contentType = "holiday_banner") {
                     HolidayBanner(
                         holidayTitle = dailyState.holidayTitle ?: "Holiday",
                         isWeekly = dailyState.isWeeklyHoliday,
@@ -294,7 +292,7 @@ fun DailyAttendanceScreen(
 
             if (dailyState.sessions.isEmpty()) {
                 if (!dailyState.isHoliday) {
-                    item(key = "empty_day") {
+                    item(key = "empty_day", contentType = "empty_state") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -322,7 +320,7 @@ fun DailyAttendanceScreen(
                     }
                 }
             } else {
-                item(key = "sessions_header") {
+                item(key = "sessions_header", contentType = "section_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -344,7 +342,11 @@ fun DailyAttendanceScreen(
                     }
                 }
 
-                items(items = dailyState.sessions, key = { it.id }) { session ->
+                items(
+                    items = dailyState.sessions,
+                    key = { it.id },
+                    contentType = { "daily_class_card" },
+                ) { session ->
                     val record = dailyState.recordsBySessionId[session.id] ?: return@items
                     val resolvedSubject = uiState.findSubject(session.subjectId, session.subject)
                     val resolvedTeacher = session.teacherId?.let { uiState.teacherById(it) }

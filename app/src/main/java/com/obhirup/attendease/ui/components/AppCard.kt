@@ -3,7 +3,6 @@ package com.obhirup.attendease.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,8 +18,8 @@ import androidx.compose.ui.unit.dp
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 
 /**
- * Reusable solid surface card matching Flutter `ClaudeCard` (1.dp border, solid surface,
- * 16.dp default corner radius, optional click and long-press ripple).
+ * Reusable solid surface card (1.dp border, solid surface, 16.dp default corner radius,
+ * optional click and long-press ripple).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -92,34 +91,6 @@ fun AppCard(
                 modifier = Modifier.padding(contentPadding),
                 content = content,
             )
-        }
-    }
-}
-
-@Composable
-fun AppCardBox(
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
-    backgroundColor: Color? = null,
-    borderColor: Color? = null,
-    cornerRadius: Dp = 16.dp,
-    content: @Composable () -> Unit,
-) {
-    val palette = LocalAppPalette.current
-    val resolvedBg = backgroundColor ?: palette.surface
-    val resolvedBorder = borderColor ?: palette.border
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(cornerRadius),
-        color = resolvedBg,
-        contentColor = palette.textPrimary,
-        border = BorderStroke(width = 1.dp, color = resolvedBorder),
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-    ) {
-        Box(modifier = Modifier.padding(contentPadding)) {
-            content()
         }
     }
 }

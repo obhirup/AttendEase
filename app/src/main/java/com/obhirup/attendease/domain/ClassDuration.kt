@@ -62,3 +62,16 @@ fun formatDurationMinutes(minutes: Int): String {
         else -> "$mins min"
     }
 }
+
+/**
+ * Formats class credit points into a concise badge string (e.g. "1 pt", "2 pts", "1.5 pts").
+ */
+fun formatPointsBadgeText(points: Double): String {
+    val valueText = if (points == points.toLong().toDouble()) {
+        points.toLong().toString()
+    } else {
+        points.toString()
+    }
+    val suffix = if (points > 1.0) "pts" else "pt"
+    return "$valueText $suffix"
+}

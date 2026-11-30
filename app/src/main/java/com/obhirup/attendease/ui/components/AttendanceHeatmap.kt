@@ -67,6 +67,8 @@ fun AttendanceHeatmap(
     val palette = LocalAppPalette.current
     val horizontalScroll = rememberScrollState()
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
+    val axisDateFmt = remember { DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()) }
+    val detailDateFmt = remember { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault()) }
 
     val grid = remember(records, usePointsSystem, weekCount, referenceDate) {
         AttendanceCalculator.buildHeatmapGrid(
@@ -191,9 +193,7 @@ fun AttendanceHeatmap(
                                 } else {
                                     weekEndSunday
                                 }
-                                val label = tickDate.format(
-                                    DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()),
-                                )
+                                val label = tickDate.format(axisDateFmt)
                                 val centerX = (HeatmapCellSize + HeatmapCellSpacing) * w + (HeatmapCellSize / 2f)
                                 Column(
                                     modifier = Modifier
@@ -251,9 +251,7 @@ fun AttendanceHeatmap(
                     color = palette.textSecondary,
                 )
             } else {
-                val formattedDate = selectedDate!!.format(
-                    DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault()),
-                )
+                val formattedDate = selectedDate!!.format(detailDateFmt)
                 Text(
                     text = formattedDate,
                     maxLines = 1,

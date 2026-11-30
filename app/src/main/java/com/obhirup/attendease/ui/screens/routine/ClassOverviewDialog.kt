@@ -38,6 +38,7 @@ import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
 import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.domain.formatDurationMinutes
+import com.obhirup.attendease.domain.formatPointsBadgeText
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppDialog
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
@@ -198,16 +199,10 @@ fun ClassOverviewDialog(
 
                 if (usePointsSystem) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    val ptsText = if (session.defaultPoints == session.defaultPoints.toLong().toDouble()) {
-                        session.defaultPoints.toLong().toString()
-                    } else {
-                        session.defaultPoints.toString()
-                    }
-                    val suffix = if (session.defaultPoints > 1.0) "pts" else "pt"
                     OverviewDetailRow(
                         icon = Icons.Outlined.StarOutline,
                         label = "Credit Weight",
-                        value = "$ptsText $suffix",
+                        value = formatPointsBadgeText(session.defaultPoints),
                     )
                 }
             }

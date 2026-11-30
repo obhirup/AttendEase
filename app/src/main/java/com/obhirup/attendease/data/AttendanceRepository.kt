@@ -1,6 +1,7 @@
 package com.obhirup.attendease.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.obhirup.attendease.data.model.AbsenceReason
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
@@ -36,6 +37,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicLong
 
+@Immutable
 @Serializable
 data class AttendanceStoreState(
     val timetables: List<Timetable> = emptyList(),
@@ -88,7 +90,7 @@ class AttendanceRepository(
     // --- Timetable CRUD ---
 
     suspend fun createTimetable(name: String): Timetable = mutate { current ->
-        val resolvedName = name.trim().ifEmpty { "College Routine" }
+        val resolvedName = name.trim().ifEmpty { "College Timetable" }
         val newTimetable = Timetable(
             id = nextId("tt"),
             name = resolvedName,
@@ -294,34 +296,6 @@ class AttendanceRepository(
     }
 
     // --- Attendance CRUD ---
-
-    fun getRecordForSession(
-        timetableId: String,
-        session: ClassSession,
-        date: LocalDate,
-        defaultLateWeight: Double,
-    ): AttendanceRecord {
-        val dateStr = HolidayPolicy.formatDate(date)
-        return _state.value.records.firstOrNull {
-            it.classSessionId == session.id && it.date == dateStr
-        } ?: AttendanceRecord(
-            id = "rec_${session.id}_$dateStr",
-            timetableId = timetableId,
-            classSessionId = session.id,
-            date = dateStr,
-            subject = session.subject,
-            status = AttendanceStatus.NOT_MARKED,
-            points = session.defaultPoints,
-            lateWeight = defaultLateWeight,
-            note = "",
-            updatedAt = nowIso(),
-        )
-    }
-
-    fun getRecordsForDate(date: LocalDate): List<AttendanceRecord> {
-        val dateStr = HolidayPolicy.formatDate(date)
-        return _state.value.records.filter { it.date == dateStr }
-    }
 
     suspend fun setAttendance(
         timetableId: String,

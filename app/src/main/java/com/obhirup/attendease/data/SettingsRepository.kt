@@ -65,11 +65,6 @@ class SettingsRepository(
     suspend fun setAppIconColor(color: AccentColor) =
         updateSettings { it.copy(appIconColor = color) }
 
-    suspend fun setAppIconColorAndApply(context: Context, color: AccentColor): Boolean {
-        setAppIconColor(color)
-        return AppIconManager.applyLauncherIcon(context, color.wireName)
-    }
-
     suspend fun toggleWeeklyHoliday(dayOfWeek: Int) {
         if (dayOfWeek !in 1..7) return
         updateSettings { current ->

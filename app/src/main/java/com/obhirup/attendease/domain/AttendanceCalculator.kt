@@ -1,5 +1,6 @@
 package com.obhirup.attendease.domain
 
+import androidx.compose.runtime.Immutable
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
@@ -11,6 +12,7 @@ import java.time.temporal.TemporalAdjusters
 import kotlin.math.ceil
 import kotlin.math.floor
 
+@Immutable
 data class SubjectAttendanceStats(
     val subject: String,
     val attendedPoints: Double,
@@ -28,6 +30,7 @@ data class SubjectAttendanceStats(
     val classesNeededForGoal: Int? = null,
 )
 
+@Immutable
 data class AttendanceStatsSummary(
     val overallPercentage: Double,
     val totalAttendedPoints: Double,
@@ -45,6 +48,7 @@ data class AttendanceStatsSummary(
     val subjectBreakdown: List<SubjectAttendanceStats>,
 )
 
+@Immutable
 data class HeatmapDaySummary(
     val dateKey: String,
     val presentCount: Int = 0,
@@ -69,6 +73,7 @@ data class HeatmapDaySummary(
     }
 }
 
+@Immutable
 data class HeatmapCell(
     val date: LocalDate,
     val dateKey: String,
@@ -76,6 +81,7 @@ data class HeatmapCell(
     val summary: HeatmapDaySummary?,
 )
 
+@Immutable
 data class HeatmapGrid(
     val startMonday: LocalDate,
     val endWeekMonday: LocalDate,

@@ -61,27 +61,4 @@ object AppIconManager {
         }
         return true
     }
-
-    /**
-     * Resolves the currently enabled launcher icon key, defaulting to [DEFAULT_ICON_KEY].
-     */
-    fun resolveCurrentIconKey(context: Context): String {
-        val appContext = context.applicationContext
-        val pm = appContext.packageManager
-        val pkg = appContext.packageName
-
-        for ((key, alias) in iconAliases) {
-            val component = ComponentName(pkg, "$pkg.$alias")
-            val state = pm.getComponentEnabledSetting(component)
-            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                return key
-            }
-            if (key == DEFAULT_ICON_KEY &&
-                state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            ) {
-                return key
-            }
-        }
-        return DEFAULT_ICON_KEY
-    }
 }

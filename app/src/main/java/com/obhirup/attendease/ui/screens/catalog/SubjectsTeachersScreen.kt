@@ -239,6 +239,16 @@ fun SubjectsTeachersScreen(
                     val subjects = remember(uiState.store.subjects) {
                         uiState.store.subjects.sortedAlphabetically()
                     }
+                    val teachersBySubjectId = remember(uiState.store.teachers) {
+                        val sortedTeachers = uiState.store.teachers.sortedAlphabetically()
+                        val grouped = HashMap<String, MutableList<Teacher>>()
+                        for (teacher in sortedTeachers) {
+                            for (subjectId in teacher.subjectIds) {
+                                grouped.getOrPut(subjectId) { mutableListOf() }.add(teacher)
+                            }
+                        }
+                        grouped
+                    }
                     if (subjects.isEmpty()) {
                         CatalogEmptyState(
                             icon = Icons.AutoMirrored.Rounded.MenuBook,
@@ -257,8 +267,12 @@ fun SubjectsTeachersScreen(
                             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(items = subjects, key = { it.id }) { subject ->
-                                val assigned = uiState.teachersForSubject(subject.id)
+                            items(
+                                items = subjects,
+                                key = { it.id },
+                                contentType = { "subject_item" },
+                            ) { subject ->
+                                val assigned = teachersBySubjectId[subject.id].orEmpty()
                                 val summary = if (assigned.isEmpty()) {
                                     "No teacher assigned"
                                 } else {
@@ -329,6 +343,9 @@ fun SubjectsTeachersScreen(
                     val teachers = remember(uiState.store.teachers) {
                         uiState.store.teachers.sortedAlphabetically()
                     }
+                    val subjectsById = remember(uiState.store.subjects) {
+                        uiState.store.subjects.associateBy { it.id }
+                    }
                     if (teachers.isEmpty()) {
                         CatalogEmptyState(
                             icon = Icons.Rounded.PeopleAlt,
@@ -347,8 +364,16 @@ fun SubjectsTeachersScreen(
                             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(items = teachers, key = { it.id }) { teacher ->
-                                val assignedSubjects = uiState.subjectsForTeacher(teacher)
+                            items(
+                                items = teachers,
+                                key = { it.id },
+                                contentType = { "teacher_item" },
+                            ) { teacher ->
+                                val assignedSubjects = remember(teacher.subjectIds, subjectsById) {
+                                    teacher.subjectIds
+                                        .mapNotNull { subjectsById[it] }
+                                        .sortedAlphabetically()
+                                }
                                 AppCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {

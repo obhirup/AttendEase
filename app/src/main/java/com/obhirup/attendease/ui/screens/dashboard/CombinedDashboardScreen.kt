@@ -94,6 +94,9 @@ fun CombinedDashboardScreen(
     val settings = uiState.settings
     val usePoints = settings.usePointsSystem
     val allTimetables = uiState.store.timetables
+    val subjectsByNormalizedName = remember(uiState.store.subjects) {
+        uiState.store.subjects.associateBy { it.name.trim().lowercase(Locale.ROOT) }
+    }
 
     val listState = rememberLazyListState()
     val canScroll = listState.canScrollForward || listState.canScrollBackward
@@ -146,9 +149,9 @@ fun CombinedDashboardScreen(
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Routine Selector Dropdown
+            // Timetable Selector Dropdown
             if (allTimetables.isNotEmpty()) {
-                item(key = "routine_selector") {
+                item(key = "timetable_selector", contentType = "selector") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -242,7 +245,7 @@ fun CombinedDashboardScreen(
             }
 
             // 1. Compact Horizontal Overall Attendance Card
-            item(key = "overall_card") {
+            item(key = "overall_card", contentType = "overall_summary") {
                 AppCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(16.dp),
@@ -351,7 +354,7 @@ fun CombinedDashboardScreen(
 
             // 2. 20-Week Activity Heatmap
             if (settings.showAttendanceHeatmap) {
-                item(key = "activity_heatmap") {
+                item(key = "activity_heatmap", contentType = "heatmap") {
                     AttendanceHeatmap(
                         records = dashboard.effectiveHeatmapRecords,
                         usePointsSystem = usePoints,
@@ -360,7 +363,7 @@ fun CombinedDashboardScreen(
             }
 
             // 3. Per-Subject Breakdown Header
-            item(key = "subject_breakdown_header") {
+            item(key = "subject_breakdown_header", contentType = "section_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -387,7 +390,7 @@ fun CombinedDashboardScreen(
             }
 
             if (stats.subjectBreakdown.isEmpty()) {
-                item(key = "empty_subjects") {
+                item(key = "empty_subjects", contentType = "empty_state") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -403,8 +406,12 @@ fun CombinedDashboardScreen(
                     }
                 }
             } else {
-                items(items = stats.subjectBreakdown, key = { it.subject }) { subStat ->
-                    val resolvedSubject = uiState.findSubject(null, subStat.subject)
+                items(
+                    items = stats.subjectBreakdown,
+                    key = { it.subject },
+                    contentType = { "subject_card" },
+                ) { subStat ->
+                    val resolvedSubject = subjectsByNormalizedName[subStat.subject.trim().lowercase(Locale.ROOT)]
                         ?: Subject(
                             id = subStat.subject,
                             name = subStat.subject,

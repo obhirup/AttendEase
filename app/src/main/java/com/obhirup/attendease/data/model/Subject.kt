@@ -1,7 +1,9 @@
 package com.obhirup.attendease.data.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class Subject(
     val id: String = "",

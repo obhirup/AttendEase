@@ -61,7 +61,6 @@ import kotlin.math.abs
 
 val GradientAppBarCollapsedHeight = 58.dp
 val GradientAppBarExpandedHeight = 180.dp
-val GradientAppBarCompactExpandedHeight = 136.dp
 val GradientAppBarCollapseDelta: Dp = GradientAppBarExpandedHeight - GradientAppBarCollapsedHeight
 val GradientAppBarToolbarHeight = 74.dp
 

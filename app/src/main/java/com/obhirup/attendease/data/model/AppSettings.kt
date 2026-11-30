@@ -1,5 +1,6 @@
 package com.obhirup.attendease.data.model
 
+import androidx.compose.runtime.Immutable
 import com.obhirup.attendease.domain.DEFAULT_CLASS_DURATION_MINUTES
 import com.obhirup.attendease.domain.clampClassDurationMinutes
 import kotlinx.serialization.KSerializer
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+@Immutable
 @Serializable(with = AppSettingsSerializer::class)
 data class AppSettings(
     val themeOption: ThemeOption = ThemeOption.SYSTEM,
