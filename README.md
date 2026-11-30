@@ -55,7 +55,7 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 - **20-Week Activity Heatmap & History:** Review long-term consistency and browse past attendance records by **List**, **Heatmap**, or **Calendar** views.
 
 ### Appearance, Focus & Customization
-- **4 Theme Modes:** `System`, `Light`, `Dark`, and refined low-glare `AMOLED`.
+- **4 Theme Modes:** `System`, `Light`, `Dark`, `AMOLED`.
 - **6 Accent Colors & 6 Adaptive App Icons:** `Iris Pastel`, `Blue`, `Pastel Red`, `Pink`, `Emerald`, and `Amber`, including dynamic launcher icon switching and monochrome themed icon layers.
 - **Navigation & Focus Preferences:** Hideable navigation bar labels plus independent **Disable Animations**, **Disable Translucency**, and **Monochrome Mode** toggles.
 
