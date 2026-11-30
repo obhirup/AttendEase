@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.domain.NextClassResult
+import com.obhirup.attendease.domain.pruneSelection
+import com.obhirup.attendease.domain.toggleSelectAll
+import com.obhirup.attendease.domain.toggleSelection
+import com.obhirup.attendease.ui.components.AppAlertDialog
 import com.obhirup.attendease.ui.components.AppTransitions
 import kotlinx.coroutines.launch
 import com.obhirup.attendease.ui.screens.attendance.AttendanceHistoryScreen
@@ -73,6 +80,13 @@ private data class CopyDialogRequest(
     val sourceDayOfWeek: Int,
     val daySessions: List<ClassSession>,
     val singleSession: ClassSession? = null,
+    val isBatchSelection: Boolean = false,
+    val onCopied: (() -> Unit)? = null,
+)
+
+private data class BatchDeleteRequest(
+    val sessionIds: Set<String>,
+    val onDeleted: (() -> Unit)? = null,
 )
 
 private enum class SettingsOverlayRoute {
@@ -118,12 +132,27 @@ fun HomeNavigationScreen(
     var editingSession by remember { mutableStateOf<ClassSession?>(null) }
     var classDialogDayOfWeek by remember { mutableIntStateOf(1) }
     var copyRequest by remember { mutableStateOf<CopyDialogRequest?>(null) }
+    var selectedRoutineSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var batchDeleteRequest by remember { mutableStateOf<BatchDeleteRequest?>(null) }
 
     val activeTab = uiState.activeTab
     val canActiveTabScroll = tabScrollableMap[activeTab.index] ?: false
 
     LaunchedEffect(activeTab.index) {
         scrollController.onTabChanged()
+        if (activeTab != AppTab.ROUTINE) {
+            selectedRoutineSessionIds = emptySet()
+        }
+    }
+
+    LaunchedEffect(showCalendarOverlay, uiState.activeTimetable?.id) {
+        if (showCalendarOverlay) {
+            selectedRoutineSessionIds = emptySet()
+        }
+    }
+
+    LaunchedEffect(uiState.activeTimetable?.id) {
+        selectedRoutineSessionIds = emptySet()
     }
 
     LaunchedEffect(canActiveTabScroll) {
@@ -131,7 +160,8 @@ fun HomeNavigationScreen(
     }
 
     BackHandler(
-        enabled = showCalendarOverlay ||
+        enabled = selectedRoutineSessionIds.isNotEmpty() ||
+            showCalendarOverlay ||
             showSubjectsTeachersOverlay ||
             showHistoryOverlay ||
             settingsBackStack.isNotEmpty(),
@@ -141,6 +171,7 @@ fun HomeNavigationScreen(
             showCalendarOverlay -> showCalendarOverlay = false
             showHistoryOverlay -> showHistoryOverlay = false
             settingsBackStack.isNotEmpty() -> settingsBackStack = settingsBackStack.dropLast(1)
+            selectedRoutineSessionIds.isNotEmpty() -> selectedRoutineSessionIds = emptySet()
         }
     }
 
@@ -204,6 +235,46 @@ fun HomeNavigationScreen(
                     AppTab.ROUTINE -> RoutineScreen(
                         uiState = uiState,
                         isNavBarVisible = scrollController.isVisible,
+                        selectedSessionIds = selectedRoutineSessionIds,
+                        onToggleSessionSelection = { id ->
+                            selectedRoutineSessionIds = toggleSelection(selectedRoutineSessionIds, id)
+                        },
+                        onToggleSelectAll = { visibleIds ->
+                            selectedRoutineSessionIds = toggleSelectAll(selectedRoutineSessionIds, visibleIds)
+                        },
+                        onClearSelection = {
+                            selectedRoutineSessionIds = emptySet()
+                        },
+                        onCopySelected = { dayOfWeek, selectedSessions ->
+                            val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
+                            copyRequest = if (selectedSessions.size == 1) {
+                                CopyDialogRequest(
+                                    sourceTimetableId = ttId,
+                                    sourceDayOfWeek = dayOfWeek,
+                                    daySessions = emptyList(),
+                                    singleSession = selectedSessions.single(),
+                                    onCopied = { selectedRoutineSessionIds = emptySet() },
+                                )
+                            } else {
+                                CopyDialogRequest(
+                                    sourceTimetableId = ttId,
+                                    sourceDayOfWeek = dayOfWeek,
+                                    daySessions = selectedSessions,
+                                    singleSession = null,
+                                    isBatchSelection = true,
+                                    onCopied = { selectedRoutineSessionIds = emptySet() },
+                                )
+                            }
+                        },
+                        onDeleteSelected = { ids ->
+                            batchDeleteRequest = BatchDeleteRequest(
+                                sessionIds = ids,
+                                onDeleted = { selectedRoutineSessionIds = emptySet() },
+                            )
+                        },
+                        onPruneSelection = { validIds ->
+                            selectedRoutineSessionIds = pruneSelection(selectedRoutineSessionIds, validIds)
+                        },
                         onReportVerticalOverflow = reportScrollable,
                         onOpenCalendarView = { showCalendarOverlay = true },
                         onSwitchTimetable = { id -> viewModel.switchActiveTimetable(id) },
@@ -329,6 +400,30 @@ fun HomeNavigationScreen(
                         daySessions = sessions,
                         singleSession = null,
                     )
+                },
+                onCopySelectedSessions = { dayOfWeek, selectedSessions, onCopied ->
+                    val ttId = uiState.activeTimetable?.id ?: return@RoutineCalendarView
+                    copyRequest = if (selectedSessions.size == 1) {
+                        CopyDialogRequest(
+                            sourceTimetableId = ttId,
+                            sourceDayOfWeek = dayOfWeek,
+                            daySessions = emptyList(),
+                            singleSession = selectedSessions.single(),
+                            onCopied = onCopied,
+                        )
+                    } else {
+                        CopyDialogRequest(
+                            sourceTimetableId = ttId,
+                            sourceDayOfWeek = dayOfWeek,
+                            daySessions = selectedSessions,
+                            singleSession = null,
+                            isBatchSelection = true,
+                            onCopied = onCopied,
+                        )
+                    }
+                },
+                onDeleteSelectedSessions = { ids ->
+                    batchDeleteRequest = BatchDeleteRequest(sessionIds = ids)
                 },
             )
         }
@@ -637,6 +732,7 @@ fun HomeNavigationScreen(
             sourceDayOfWeek = req.sourceDayOfWeek,
             daySessions = req.daySessions,
             singleSession = req.singleSession,
+            isBatchSelection = req.isBatchSelection,
             onDismiss = { copyRequest = null },
             onConfirmCopy = { sourceSessions, targetDays, mode, targetTimetableId, sameDayCustomTime ->
                 val effectiveSourceDay = if (targetTimetableId == req.sourceTimetableId) {
@@ -667,7 +763,55 @@ fun HomeNavigationScreen(
                         showFeedback(msg)
                     },
                 )
+                req.onCopied?.invoke()
                 copyRequest = null
+            },
+        )
+    }
+
+    batchDeleteRequest?.let { req ->
+        val count = req.sessionIds.size
+        AppAlertDialog(
+            onDismissRequest = { batchDeleteRequest = null },
+            title = {
+                Text(
+                    text = if (count == 1) "Delete class?" else "Delete $count classes?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary,
+                )
+            },
+            text = {
+                Text(
+                    text = if (count == 1) {
+                        "The selected class will be removed from this timetable."
+                    } else {
+                        "The $count selected classes will be removed from this timetable."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteClassSessions(req.sessionIds) { deleted ->
+                            showFeedback("Deleted $deleted ${if (deleted == 1) "class" else "classes"}")
+                        }
+                        req.onDeleted?.invoke()
+                        batchDeleteRequest = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.alert,
+                        contentColor = palette.onAccent,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { batchDeleteRequest = null }) {
+                    Text("Cancel", color = palette.textSecondary)
+                }
             },
         )
     }

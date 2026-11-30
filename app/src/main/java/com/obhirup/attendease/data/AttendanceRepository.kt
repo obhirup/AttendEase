@@ -178,6 +178,30 @@ class AttendanceRepository(
         }
     }
 
+    suspend fun deleteClassSessions(
+        timetableId: String,
+        sessionIds: Set<String>,
+    ): Int {
+        if (sessionIds.isEmpty()) return 0
+        return mutate { current ->
+            var removedCount = 0
+            val updatedTimetables = current.timetables.map { tt ->
+                if (tt.id == timetableId) {
+                    val remaining = tt.sessions.filterNot { it.id in sessionIds }
+                    removedCount = tt.sessions.size - remaining.size
+                    if (removedCount > 0) tt.copy(sessions = remaining) else tt
+                } else {
+                    tt
+                }
+            }
+            if (removedCount > 0) {
+                current.copy(timetables = updatedTimetables) to removedCount
+            } else {
+                current to 0
+            }
+        }
+    }
+
     suspend fun addNextClassSession(
         timetableId: String,
         sourceSession: ClassSession,

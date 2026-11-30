@@ -1,6 +1,12 @@
 package com.obhirup.attendease.ui.screens.routine
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,10 +76,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.domain.WeekdayLabels
+import com.obhirup.attendease.domain.sortedChronologically
 import com.obhirup.attendease.ui.components.AppAlertDialog
 import com.obhirup.attendease.ui.components.AppDropdownMenu
 import com.obhirup.attendease.ui.components.AppTransitions
-import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import kotlinx.coroutines.launch
@@ -82,6 +89,13 @@ import java.time.LocalDate
 fun RoutineScreen(
     uiState: AttendEaseUiState,
     isNavBarVisible: Boolean,
+    selectedSessionIds: Set<String>,
+    onToggleSessionSelection: (String) -> Unit,
+    onToggleSelectAll: (List<String>) -> Unit,
+    onClearSelection: () -> Unit,
+    onCopySelected: (dayOfWeek: Int, selectedSessions: List<ClassSession>) -> Unit,
+    onDeleteSelected: (Set<String>) -> Unit,
+    onPruneSelection: (Set<String>) -> Unit,
     onReportVerticalOverflow: (Boolean) -> Unit,
     onOpenCalendarView: () -> Unit,
     onSwitchTimetable: (String) -> Unit,
@@ -103,11 +117,24 @@ fun RoutineScreen(
 
     val activeTimetable = uiState.activeTimetable
     val activeTimetables = uiState.activeTimetables
+    val currentDayOfWeek = pagerState.currentPage + 1
+    val currentDaySessions = activeTimetable?.sessionsForDay(currentDayOfWeek).orEmpty()
+    val isSelectionMode = selectedSessionIds.isNotEmpty()
+    val allCurrentDaySelected = currentDaySessions.isNotEmpty() &&
+        currentDaySessions.all { it.id in selectedSessionIds }
 
     var timetableDropdownExpanded by remember { mutableStateOf(false) }
     var timetableAnchorWidth by remember { mutableStateOf(0.dp) }
     var sessionPendingOverview by remember { mutableStateOf<ClassSession?>(null) }
     var sessionPendingDelete by remember { mutableStateOf<ClassSession?>(null) }
+
+    LaunchedEffect(pagerState.currentPage, activeTimetable?.id) {
+        onClearSelection()
+    }
+
+    LaunchedEffect(currentDaySessions) {
+        onPruneSelection(currentDaySessions.mapTo(mutableSetOf()) { it.id })
+    }
 
     val currentPageOverflow = pageOverflowMap[pagerState.currentPage] ?: false
     LaunchedEffect(activeTimetable?.id, pagerState.currentPage, currentPageOverflow) {
@@ -129,9 +156,40 @@ fun RoutineScreen(
             .background(palette.background),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            GradientAppBar(
-                title = "Timetable",
-                actions = {
+            TimetableTopBar(
+                isSelectionMode = isSelectionMode,
+                selectedCount = selectedSessionIds.size,
+                allSelected = allCurrentDaySelected,
+                onClearSelection = onClearSelection,
+                onToggleSelectAll = {
+                    onToggleSelectAll(currentDaySessions.map { it.id })
+                },
+                onCopySelected = {
+                    val chosen = currentDaySessions
+                        .filter { it.id in selectedSessionIds }
+                        .sortedChronologically()
+                    if (chosen.isNotEmpty()) {
+                        onCopySelected(currentDayOfWeek, chosen)
+                    }
+                },
+                onDeleteSelected = {
+                    if (selectedSessionIds.isNotEmpty()) {
+                        onDeleteSelected(selectedSessionIds)
+                    }
+                },
+                normalTitleContent = {
+                    Text(
+                        text = "Timetable",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                normalActions = {
                     IconButton(onClick = onOpenCalendarView) {
                         Icon(
                             imageVector = Icons.Rounded.CalendarMonth,
@@ -477,6 +535,7 @@ fun RoutineScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 36.dp)
                                         .padding(bottom = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
@@ -489,28 +548,30 @@ fun RoutineScreen(
                                         ),
                                         color = palette.textSecondary,
                                     )
-                                    OutlinedButton(
-                                        onClick = { onCopyDayClick(dayOfWeek, sessions) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f)),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = palette.accent,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Copy",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
+                                    if (!isSelectionMode) {
+                                        OutlinedButton(
+                                            onClick = { onCopyDayClick(dayOfWeek, sessions) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = palette.accent,
                                             ),
-                                        )
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Copy",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -523,11 +584,14 @@ fun RoutineScreen(
                                     resolvedSubject = resolvedSubject,
                                     resolvedTeacher = resolvedTeacher,
                                     usePointsSystem = uiState.settings.usePointsSystem,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = session.id in selectedSessionIds,
                                     onOverview = { sessionPendingOverview = session },
                                     onEdit = { onEditClassClick(session) },
                                     onAddNextClass = { onAddNextClassClick(session) },
                                     onCopy = { onCopyClassClick(session) },
                                     onDelete = { sessionPendingDelete = session },
+                                    onLongClick = { onToggleSessionSelection(session.id) },
                                 )
                             }
                         }
@@ -536,7 +600,23 @@ fun RoutineScreen(
             }
         }
 
-        if (activeTimetable != null) {
+        AnimatedVisibility(
+            visible = activeTimetable != null && !isSelectionMode,
+            enter = if (palette.disableAnimations) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(150))
+            },
+            exit = if (palette.disableAnimations) {
+                ExitTransition.None
+            } else {
+                fadeOut(tween(150))
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(end = 16.dp, bottom = fabBottomPadding),
+        ) {
             ExtendedFloatingActionButton(
                 onClick = { onAddClassClick(pagerState.currentPage + 1) },
                 containerColor = palette.accent,
@@ -558,10 +638,6 @@ fun RoutineScreen(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     )
                 },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(end = 16.dp, bottom = fabBottomPadding),
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.obhirup.attendease.ui.screens.routine
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,11 +57,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.domain.WeekdayLabels
+import com.obhirup.attendease.domain.pruneSelection
+import com.obhirup.attendease.domain.sortedChronologically
+import com.obhirup.attendease.domain.toggleSelectAll
+import com.obhirup.attendease.domain.toggleSelection
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppTransitions
-import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
-import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.ui.components.SessionTeacherBadge
 import com.obhirup.attendease.ui.components.SessionTimeRoomRow
 import com.obhirup.attendease.ui.state.AttendEaseUiState
@@ -71,17 +79,39 @@ fun RoutineCalendarView(
     uiState: AttendEaseUiState,
     onBack: () -> Unit,
     onCopyDaySessions: (dayOfWeek: Int, sessions: List<ClassSession>) -> Unit,
+    onCopySelectedSessions: (dayOfWeek: Int, sessions: List<ClassSession>, onCopied: () -> Unit) -> Unit,
+    onDeleteSelectedSessions: (Set<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
+    val haptics = LocalHapticFeedback.current
     val today = remember { LocalDate.now() }
     var displayedMonth by remember { mutableStateOf(YearMonth.from(today)) }
     var selectedDate by remember { mutableStateOf(today) }
     var sessionPendingOverview by remember { mutableStateOf<ClassSession?>(null) }
+    var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val activeTimetable = uiState.activeTimetable
     val selectedWeekday = selectedDate.dayOfWeek.value
     val selectedDaySessions = activeTimetable?.sessionsForDay(selectedWeekday).orEmpty()
+    val isSelectionMode = selectedSessionIds.isNotEmpty()
+    val allDaySelected = selectedDaySessions.isNotEmpty() &&
+        selectedDaySessions.all { it.id in selectedSessionIds }
+
+    LaunchedEffect(selectedDate, activeTimetable?.id) {
+        selectedSessionIds = emptySet()
+    }
+
+    LaunchedEffect(selectedDaySessions) {
+        selectedSessionIds = pruneSelection(
+            selectedIds = selectedSessionIds,
+            validIds = selectedDaySessions.mapTo(mutableSetOf()) { it.id },
+        )
+    }
+
+    BackHandler(enabled = isSelectionMode) {
+        selectedSessionIds = emptySet()
+    }
     val isSelectedHoliday = HolidayPolicy.isHoliday(
         date = selectedDate,
         settings = uiState.settings,
@@ -112,8 +142,33 @@ fun RoutineCalendarView(
             .fillMaxSize()
             .background(palette.background),
     ) {
-        GradientAppBar(
-            titleContent = {
+        TimetableTopBar(
+            isSelectionMode = isSelectionMode,
+            selectedCount = selectedSessionIds.size,
+            allSelected = allDaySelected,
+            onClearSelection = { selectedSessionIds = emptySet() },
+            onToggleSelectAll = {
+                selectedSessionIds = toggleSelectAll(
+                    selectedIds = selectedSessionIds,
+                    visibleIds = selectedDaySessions.map { it.id },
+                )
+            },
+            onCopySelected = {
+                val chosen = selectedDaySessions
+                    .filter { it.id in selectedSessionIds }
+                    .sortedChronologically()
+                if (chosen.isNotEmpty()) {
+                    onCopySelectedSessions(selectedWeekday, chosen) {
+                        selectedSessionIds = emptySet()
+                    }
+                }
+            },
+            onDeleteSelected = {
+                if (selectedSessionIds.isNotEmpty()) {
+                    onDeleteSelectedSessions(selectedSessionIds)
+                }
+            },
+            normalTitleContent = {
                 Column {
                     Text(
                         text = "Timetable Calendar",
@@ -136,7 +191,7 @@ fun RoutineCalendarView(
                     }
                 }
             },
-            onNavigateBack = onBack,
+            normalOnNavigateBack = onBack,
         )
 
         Column(
@@ -272,7 +327,9 @@ fun RoutineCalendarView(
 
             // Selected Day Header + Copy Day action
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 36.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -289,7 +346,7 @@ fun RoutineCalendarView(
                     )
                 }
 
-                if (selectedDaySessions.isNotEmpty()) {
+                if (selectedDaySessions.isNotEmpty() && !isSelectionMode) {
                     OutlinedButton(
                         onClick = { onCopyDaySessions(selectedWeekday, selectedDaySessions) },
                         shape = RoundedCornerShape(10.dp),
@@ -335,9 +392,24 @@ fun RoutineCalendarView(
                     selectedDaySessions.forEach { session ->
                         val resolvedSub = uiState.findSubject(session.subjectId, session.subject)
                         val resolvedTeacher = session.teacherId?.let { uiState.teacherById(it) }
+                        val isCardSelected = isSelectionMode && session.id in selectedSessionIds
+                        val selectionStyle = rememberClassCardSelectionStyle(isSelected = isCardSelected)
                         AppCard(
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { sessionPendingOverview = session },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    selectedSessionIds = toggleSelection(selectedSessionIds, session.id)
+                                } else {
+                                    sessionPendingOverview = session
+                                }
+                            },
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                selectedSessionIds = toggleSelection(selectedSessionIds, session.id)
+                            },
+                            backgroundColor = selectionStyle.backgroundColor,
+                            borderColor = selectionStyle.borderColor,
+                            borderWidth = selectionStyle.borderWidth,
                             contentPadding = PaddingValues(14.dp),
                         ) {
                             Row(
@@ -391,6 +463,10 @@ fun RoutineCalendarView(
                                     avatarSize = 34.dp,
                                     useInitials = true,
                                 )
+                                if (isSelectionMode) {
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    SelectionCheckIndicator(isSelected = isCardSelected)
+                                }
                             }
                         }
                     }

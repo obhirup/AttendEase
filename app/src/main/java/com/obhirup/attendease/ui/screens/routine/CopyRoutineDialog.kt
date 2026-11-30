@@ -87,6 +87,7 @@ fun CopyRoutineDialog(
     sourceDayOfWeek: Int,
     daySessions: List<ClassSession>,
     singleSession: ClassSession? = null,
+    isBatchSelection: Boolean = false,
     onDismiss: () -> Unit,
     onConfirmCopy: (
         sourceSessions: List<ClassSession>,
@@ -180,7 +181,11 @@ fun CopyRoutineDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isSingleMode) "Copy Class" else "Copy $sourceDayName Timetable",
+                            text = when {
+                                isSingleMode -> "Copy Class"
+                                isBatchSelection -> "Copy ${daySessions.size} Classes"
+                                else -> "Copy $sourceDayName Timetable"
+                            },
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
@@ -189,10 +194,10 @@ fun CopyRoutineDialog(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (isSingleMode) {
-                                "Duplicate this class to another day of the week"
-                            } else {
-                                "Select classes and choose target day(s)"
+                            text = when {
+                                isSingleMode -> "Duplicate this class to another day of the week"
+                                isBatchSelection -> "Selected from $sourceDayName — choose target day(s)"
+                                else -> "Select classes and choose target day(s)"
                             },
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = palette.textSecondary,

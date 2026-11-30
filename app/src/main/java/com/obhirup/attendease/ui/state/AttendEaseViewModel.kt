@@ -439,6 +439,26 @@ class AttendEaseViewModel(
         }
     }
 
+    suspend fun deleteClassSessionsSync(
+        sessionIds: Set<String>,
+        timetableId: String? = uiState.value.activeTimetable?.id,
+    ): Int {
+        val targetId = timetableId ?: return 0
+        return attendanceRepository.deleteClassSessions(targetId, sessionIds)
+    }
+
+    fun deleteClassSessions(
+        sessionIds: Set<String>,
+        timetableId: String? = uiState.value.activeTimetable?.id,
+        onResult: ((Int) -> Unit)? = null,
+    ) {
+        val targetId = timetableId ?: return
+        viewModelScope.launch {
+            val deleted = deleteClassSessionsSync(sessionIds, targetId)
+            onResult?.invoke(deleted)
+        }
+    }
+
     suspend fun scheduleNextClassSync(
         session: ClassSession,
         timetableId: String? = uiState.value.activeTimetable?.id,

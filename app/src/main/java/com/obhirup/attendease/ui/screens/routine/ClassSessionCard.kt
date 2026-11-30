@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,14 +60,44 @@ fun ClassSessionCard(
     onCopy: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onToggleSelect: (() -> Unit)? = onLongClick,
 ) {
     val palette = LocalAppPalette.current
+    val haptics = LocalHapticFeedback.current
     val subjectName = resolvedSubject?.name ?: session.subject
     var menuExpanded by remember { mutableStateOf(false) }
 
+    LaunchedEffect(isSelectionMode) {
+        if (isSelectionMode) {
+            menuExpanded = false
+        }
+    }
+
+    val selectionStyle = rememberClassCardSelectionStyle(
+        isSelected = isSelectionMode && isSelected,
+    )
+
     AppCard(
         modifier = modifier.fillMaxWidth(),
-        onClick = onOverview,
+        onClick = {
+            if (isSelectionMode) {
+                (onToggleSelect ?: onLongClick)?.invoke()
+            } else {
+                onOverview()
+            }
+        },
+        onLongClick = onLongClick?.let { callback ->
+            {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                callback()
+            }
+        },
+        backgroundColor = selectionStyle.backgroundColor,
+        borderColor = selectionStyle.borderColor,
+        borderWidth = selectionStyle.borderWidth,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
     ) {
         Row(
@@ -123,107 +156,116 @@ fun ClassSessionCard(
                 useInitials = true,
             )
 
-            Box {
-                IconButton(
-                    onClick = { menuExpanded = true },
+            if (isSelectionMode) {
+                Box(
                     modifier = Modifier.size(34.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Class actions",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    SelectionCheckIndicator(isSelected = isSelected)
                 }
-                AppDropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = null,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "Edit",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textPrimary,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onEdit()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.MoreTime,
-                                contentDescription = null,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "Add Next Class",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textPrimary,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onAddNextClass()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = null,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "Copy",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textPrimary,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onCopy()
-                        },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = null,
-                                tint = palette.alert,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        text = {
-                            Text(
-                                text = "Delete",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.alert,
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        },
-                    )
+            } else {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Class actions",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    AppDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Edit",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreTime,
+                                    contentDescription = null,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Add Next Class",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onAddNextClass()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Copy",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onCopy()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = null,
+                                    tint = palette.alert,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "Delete",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.alert,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
                 }
             }
         }
