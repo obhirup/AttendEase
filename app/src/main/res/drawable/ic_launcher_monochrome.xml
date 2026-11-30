@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pure solid #FFFFFFFF foreground paths on a transparent 108dp adaptive canvas within 58dp optical zone [25..83]. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M41.5,25 H66.5 A16.5,16.5 0 0 1 83,41.5 V66.5 A16.5,16.5 0 0 1 66.5,83 H41.5 A16.5,16.5 0 0 1 25,66.5 V41.5 A16.5,16.5 0 0 1 41.5,25 Z M41.5,30.2 A11.3,11.3 0 0 0 30.2,41.5 V66.5 A11.3,11.3 0 0 0 41.5,77.8 H66.5 A11.3,11.3 0 0 0 77.8,66.5 V41.5 A11.3,11.3 0 0 0 66.5,30.2 H41.5 Z" />
+    <!-- Top-left 4-point sparkle badge emblem -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M39.95,34.70 Q40.57,39.33 45.20,39.95 Q40.57,40.57 39.95,45.20 Q39.33,40.57 34.70,39.95 Q39.33,39.33 39.95,34.70 Z" />
+    <!-- Bold stroke-free checkmark path with rounded caps and join -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M42.34,53.94 L49.37,60.97 L65.50,42.40 A3.3,3.3 0 0 1 70.38,46.64 L51.98,67.83 A3.3,3.3 0 0 1 47.25,68.00 L37.77,58.52 A3.3,3.3 0 0 1 42.34,53.94 Z" />
+</vector>

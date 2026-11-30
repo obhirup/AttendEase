@@ -1,0 +1,571 @@
+package com.obhirup.attendease.ui.navigation
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.obhirup.attendease.data.model.ClassSession
+import com.obhirup.attendease.ui.components.AppTransitions
+import com.obhirup.attendease.ui.screens.attendance.AttendanceHistoryScreen
+import com.obhirup.attendease.ui.screens.attendance.DailyAttendanceScreen
+import com.obhirup.attendease.ui.screens.catalog.SubjectsTeachersScreen
+import com.obhirup.attendease.ui.screens.dashboard.CombinedDashboardScreen
+import com.obhirup.attendease.ui.screens.routine.AddEditClassDialog
+import com.obhirup.attendease.ui.screens.routine.CopyRoutineDialog
+import com.obhirup.attendease.ui.screens.routine.ManageTimetablesDialog
+import com.obhirup.attendease.ui.screens.routine.RoutineCalendarView
+import com.obhirup.attendease.ui.screens.routine.RoutineScreen
+import com.obhirup.attendease.ui.screens.settings.BackupRestoreDialog
+import com.obhirup.attendease.ui.screens.settings.SettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.AppIconNavigationScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.AppearanceSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.ArchivedTimetablesScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.AttendanceCriteriaScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.AttendanceScheduleSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.DataBackupSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.FocusSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.HolidaysSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.NotificationsSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.PersonalizationSettingsScreen
+import com.obhirup.attendease.ui.state.AppTab
+import com.obhirup.attendease.ui.state.AttendEaseUiState
+import com.obhirup.attendease.ui.state.AttendEaseViewModel
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.isRuntimeShaderSupported
+import com.obhirup.attendease.ui.theme.LocalAppPalette
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+
+private data class CopyDialogRequest(
+    val sourceTimetableId: String,
+    val sourceDayOfWeek: Int,
+    val daySessions: List<ClassSession>,
+    val singleSession: ClassSession? = null,
+)
+
+private enum class SettingsOverlayRoute {
+    PERSONALIZATION,
+    APPEARANCE,
+    APP_ICON_NAVIGATION,
+    ATTENDANCE_SCHEDULE,
+    ARCHIVED_TIMETABLES,
+    ATTENDANCE_CRITERIA,
+    HOLIDAYS,
+    NOTIFICATIONS,
+    DATA_BACKUP,
+    FOCUS,
+}
+
+@Composable
+fun HomeNavigationScreen(
+    uiState: AttendEaseUiState,
+    viewModel: AttendEaseViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalAppPalette.current
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val scrollController = remember { NavBarScrollController() }
+    val tabScrollableMap = remember { mutableStateMapOf<Int, Boolean>() }
+
+    var showCalendarOverlay by remember { mutableStateOf(false) }
+    var showSubjectsTeachersOverlay by remember { mutableStateOf(false) }
+    var showHistoryOverlay by remember { mutableStateOf(false) }
+    var settingsBackStack by remember { mutableStateOf<List<SettingsOverlayRoute>>(emptyList()) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var showManageTimetablesDialog by remember { mutableStateOf(false) }
+    var showClassDialog by remember { mutableStateOf(false) }
+    var editingSession by remember { mutableStateOf<ClassSession?>(null) }
+    var classDialogDayOfWeek by remember { mutableIntStateOf(1) }
+    var copyRequest by remember { mutableStateOf<CopyDialogRequest?>(null) }
+
+    val activeTab = uiState.activeTab
+    val canActiveTabScroll = tabScrollableMap[activeTab.index] ?: false
+
+    LaunchedEffect(activeTab.index) {
+        scrollController.onTabChanged()
+    }
+
+    LaunchedEffect(canActiveTabScroll) {
+        scrollController.onVerticalOverflowChanged(canActiveTabScroll)
+    }
+
+    BackHandler(
+        enabled = showCalendarOverlay ||
+            showSubjectsTeachersOverlay ||
+            showHistoryOverlay ||
+            settingsBackStack.isNotEmpty(),
+    ) {
+        when {
+            showSubjectsTeachersOverlay -> showSubjectsTeachersOverlay = false
+            showCalendarOverlay -> showCalendarOverlay = false
+            showHistoryOverlay -> showHistoryOverlay = false
+            settingsBackStack.isNotEmpty() -> settingsBackStack = settingsBackStack.dropLast(1)
+        }
+    }
+
+    val nestedScrollConnection = remember(activeTab.index) {
+        scrollController.createNestedScrollConnection(
+            canScrollVertically = { tabScrollableMap[activeTab.index] ?: false },
+        )
+    }
+    val backdropActive = !palette.disableTranslucency
+    val pageBackdrop = if (backdropActive && isRuntimeShaderSupported()) {
+        rememberLayerBackdrop()
+    } else {
+        null
+    }
+    val hazeState = if (backdropActive) rememberHazeState() else null
+    val overlayOpen = showCalendarOverlay ||
+        showSubjectsTeachersOverlay ||
+        showHistoryOverlay ||
+        settingsBackStack.isNotEmpty()
+    val showNavBar = scrollController.isVisible && !overlayOpen
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .nestedScroll(nestedScrollConnection),
+    ) {
+        // Capture clean tab content into pageBackdrop before progressive scrim so glass refraction stays sharp
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+                .background(palette.background)
+                .then(if (hazeState != null) Modifier.hazeSource(state = hazeState) else Modifier),
+        ) {
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    AppTransitions.tabContentTransform(
+                        disableAnimations = palette.disableAnimations,
+                        direction = targetState.index - initialState.index,
+                    )
+                },
+                label = "HomeTabTransition",
+                modifier = Modifier.fillMaxSize(),
+            ) { tab ->
+            saveableStateHolder.SaveableStateProvider(key = tab.index) {
+                val reportScrollable: (Boolean) -> Unit = { overflow ->
+                    tabScrollableMap[tab.index] = overflow
+                }
+                when (tab) {
+                    AppTab.DAILY -> DailyAttendanceScreen(
+                        uiState = uiState,
+                        onReportVerticalOverflow = reportScrollable,
+                        onSetAttendance = viewModel::setAttendance,
+                        onDeleteRecord = viewModel::deleteAttendanceRecord,
+                        onToggleHolidayGrant = viewModel::toggleHolidayGrantOverride,
+                        onSaveCustomHoliday = viewModel::saveCustomHoliday,
+                        onRemoveCustomHoliday = viewModel::removeCustomHoliday,
+                    )
+                    AppTab.ROUTINE -> RoutineScreen(
+                        uiState = uiState,
+                        isNavBarVisible = scrollController.isVisible,
+                        onReportVerticalOverflow = reportScrollable,
+                        onOpenCalendarView = { showCalendarOverlay = true },
+                        onSwitchTimetable = { id -> viewModel.switchActiveTimetable(id) },
+                        onOpenManageTimetables = { showManageTimetablesDialog = true },
+                        onAddClassClick = { day ->
+                            editingSession = null
+                            classDialogDayOfWeek = day
+                            showClassDialog = true
+                        },
+                        onEditClassClick = { session ->
+                            editingSession = session
+                            classDialogDayOfWeek = session.dayOfWeek
+                            showClassDialog = true
+                        },
+                        onCopyDayClick = { dayOfWeek, sessions ->
+                            val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
+                            copyRequest = CopyDialogRequest(
+                                sourceTimetableId = ttId,
+                                sourceDayOfWeek = dayOfWeek,
+                                daySessions = sessions,
+                                singleSession = null,
+                            )
+                        },
+                        onDeleteClassSession = { sessionId ->
+                            viewModel.deleteClassSession(sessionId)
+                        },
+                    )
+                    AppTab.DASHBOARD -> CombinedDashboardScreen(
+                        uiState = uiState,
+                        onReportVerticalOverflow = reportScrollable,
+                        onOpenHistory = { showHistoryOverlay = true },
+                    )
+                    AppTab.SETTINGS -> SettingsScreen(
+                        onOpenPersonalization = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.PERSONALIZATION)
+                        },
+                        onOpenAttendanceSchedule = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.ATTENDANCE_SCHEDULE)
+                        },
+                        onOpenDataBackup = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.DATA_BACKUP)
+                        },
+                        onOpenFocus = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.FOCUS)
+                        },
+                        onReportVerticalOverflow = reportScrollable,
+                    )
+                }
+            }
+            }
+        }
+
+        if (!overlayOpen && !palette.disableTranslucency) {
+            BottomNavProgressiveScrim(
+                hazeState = hazeState,
+                isNavBarVisible = scrollController.isVisible,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showNavBar,
+            enter = AppTransitions.navBarEnterTransition(
+                disableAnimations = palette.disableAnimations,
+            ),
+            exit = AppTransitions.navBarExitTransition(
+                disableAnimations = palette.disableAnimations,
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            GlassFloatingNavBar(
+                activeTab = activeTab,
+                hideLabels = uiState.settings.hideNavBarLabels,
+                backdrop = pageBackdrop,
+                hazeState = hazeState,
+                onSelectTab = { selectedTab ->
+                    scrollController.onTabChanged()
+                    viewModel.selectTab(selectedTab)
+                },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showCalendarOverlay,
+            enter = AppTransitions.screenEnterTransition(
+                disableAnimations = palette.disableAnimations,
+            ),
+            exit = AppTransitions.screenExitTransition(
+                disableAnimations = palette.disableAnimations,
+            ),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            RoutineCalendarView(
+                uiState = uiState,
+                onBack = { showCalendarOverlay = false },
+                onCopyDaySessions = { dayOfWeek, sessions ->
+                    val ttId = uiState.activeTimetable?.id ?: return@RoutineCalendarView
+                    copyRequest = CopyDialogRequest(
+                        sourceTimetableId = ttId,
+                        sourceDayOfWeek = dayOfWeek,
+                        daySessions = sessions,
+                        singleSession = null,
+                    )
+                },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.PERSONALIZATION in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PersonalizationSettingsScreen(
+                onBack = {
+                    settingsBackStack = settingsBackStack.filterNot {
+                        it == SettingsOverlayRoute.PERSONALIZATION
+                    }
+                },
+                onOpenAppearance = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.APPEARANCE
+                },
+                onOpenAppIconNavigation = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.APP_ICON_NAVIGATION
+                },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.APPEARANCE in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            AppearanceSettingsScreen(
+                uiState = uiState,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onSelectThemeOption = viewModel::setThemeOption,
+                onSelectAccentColor = viewModel::setAccentColor,
+                onToggleShowHeatmap = viewModel::setShowAttendanceHeatmap,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.APP_ICON_NAVIGATION in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            AppIconNavigationScreen(
+                uiState = uiState,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onSelectAppIconColor = viewModel::setAppIconColor,
+                onToggleHideNavBarLabels = viewModel::setHideNavBarLabels,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.ATTENDANCE_SCHEDULE in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            AttendanceScheduleSettingsScreen(
+                archivedCount = uiState.archivedTimetables.size,
+                onBack = {
+                    settingsBackStack = settingsBackStack.filterNot {
+                        it == SettingsOverlayRoute.ATTENDANCE_SCHEDULE
+                    }
+                },
+                onOpenCriteria = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.ATTENDANCE_CRITERIA
+                },
+                onOpenSubjectsTeachers = { showSubjectsTeachersOverlay = true },
+                onOpenArchivedTimetables = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.ARCHIVED_TIMETABLES
+                },
+                onOpenHolidays = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.HOLIDAYS
+                },
+                onOpenNotifications = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.NOTIFICATIONS
+                },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.ARCHIVED_TIMETABLES in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ArchivedTimetablesScreen(
+                uiState = uiState,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onRestoreTimetable = viewModel::unarchiveTimetable,
+                onDeleteTimetable = viewModel::deleteTimetable,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.ATTENDANCE_CRITERIA in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            AttendanceCriteriaScreen(
+                uiState = uiState,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onMinAttendanceChange = viewModel::setMinAttendancePercent,
+                onGoalAttendanceChange = viewModel::setGoalAttendancePercent,
+                onLateWeightChange = viewModel::setLateWeight,
+                onToggleUsePointsSystem = viewModel::setUsePointsSystem,
+                onToggleShowBunkPredictor = viewModel::setShowBunkPredictor,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.HOLIDAYS in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            HolidaysSettingsScreen(
+                uiState = uiState,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onToggleWeeklyHoliday = viewModel::toggleWeeklyHoliday,
+                onToggleGrantOnHolidays = viewModel::setGrantAttendanceOnHolidays,
+                onSaveCustomHoliday = viewModel::saveCustomHoliday,
+                onRemoveHoliday = viewModel::removeCustomHoliday,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.NOTIFICATIONS in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val hasRequestedNotifPermission by viewModel
+                .hasRequestedNotificationPermission
+                .collectAsStateWithLifecycle()
+            NotificationsSettingsScreen(
+                uiState = uiState,
+                hasRequestedNotificationPermission = hasRequestedNotifPermission == true,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onSetClassReminder = viewModel::setClassReminder,
+                onSetMissedClassReminder = viewModel::setMissedClassReminder,
+                onSetPauseRemindersOnHolidays = viewModel::setPauseRemindersOnHolidays,
+                onMarkPermissionRequested = viewModel::markNotificationPermissionRequested,
+                onResyncReminders = viewModel::resyncReminders,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.DATA_BACKUP in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            DataBackupSettingsScreen(
+                onBack = {
+                    settingsBackStack = settingsBackStack.filterNot {
+                        it == SettingsOverlayRoute.DATA_BACKUP
+                    }
+                },
+                onOpenBackupRestoreDialog = { showBackupRestoreDialog = true },
+                onOpenManageSchedules = { showManageTimetablesDialog = true },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.FOCUS in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            FocusSettingsScreen(
+                uiState = uiState,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                onToggleDisableAnimations = viewModel::setDisableAnimations,
+                onToggleDisableTranslucency = viewModel::setDisableTranslucency,
+                onToggleMonochromeMode = viewModel::setMonochromeMode,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showSubjectsTeachersOverlay,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            SubjectsTeachersScreen(
+                uiState = uiState,
+                onBack = { showSubjectsTeachersOverlay = false },
+                onAddSubject = { name, iconKey, imagePath, colorValue ->
+                    viewModel.addSubject(name, iconKey, imagePath, colorValue)
+                },
+                onUpdateSubject = viewModel::updateSubject,
+                onDeleteSubject = viewModel::deleteSubject,
+                onAddTeacher = { name, defaultIcon, imagePath, subjectIds ->
+                    viewModel.addTeacher(name, defaultIcon, imagePath, subjectIds)
+                },
+                onUpdateTeacher = viewModel::updateTeacher,
+                onDeleteTeacher = viewModel::deleteTeacher,
+                onCleanupAbandonedPhoto = viewModel::cleanupAbandonedAvatar,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showHistoryOverlay,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            AttendanceHistoryScreen(
+                uiState = uiState,
+                onBack = { showHistoryOverlay = false },
+                onUpdateRecord = viewModel::updateAttendanceRecord,
+                onDeleteRecord = viewModel::deleteAttendanceRecord,
+            )
+        }
+    }
+
+    if (showBackupRestoreDialog) {
+        BackupRestoreDialog(
+            onDismiss = { showBackupRestoreDialog = false },
+            onGenerateBackupJson = viewModel::generateBackupJson,
+            onRestoreBackup = viewModel::restoreBackup,
+        )
+    }
+
+    if (showManageTimetablesDialog) {
+        ManageTimetablesDialog(
+            uiState = uiState,
+            onDismiss = { showManageTimetablesDialog = false },
+            onCreateTimetable = viewModel::createTimetable,
+            onRenameTimetable = viewModel::renameTimetable,
+            onSelectTimetable = viewModel::switchActiveTimetable,
+            onArchiveTimetable = viewModel::archiveTimetable,
+            onDeleteTimetable = viewModel::deleteTimetable,
+        )
+    }
+
+    if (showClassDialog) {
+        val currentEditing = editingSession
+        AddEditClassDialog(
+            uiState = uiState,
+            existingSession = currentEditing,
+            initialDayOfWeek = classDialogDayOfWeek,
+            onDismiss = {
+                showClassDialog = false
+                editingSession = null
+            },
+            onCreateSubject = viewModel::addSubjectSync,
+            onCreateTeacher = viewModel::addTeacherSync,
+            onCleanupAbandonedPhoto = viewModel::cleanupAbandonedAvatar,
+            onLinkSubjectToTeacher = viewModel::linkSubjectToTeacher,
+            onSave = { session ->
+                if (currentEditing == null) {
+                    viewModel.addClassSession(session)
+                } else {
+                    viewModel.updateClassSession(session)
+                }
+                showClassDialog = false
+                editingSession = null
+            },
+        )
+    }
+
+    copyRequest?.let { req ->
+        CopyRoutineDialog(
+            uiState = uiState,
+            sourceTimetableId = req.sourceTimetableId,
+            sourceDayOfWeek = req.sourceDayOfWeek,
+            daySessions = req.daySessions,
+            singleSession = req.singleSession,
+            onDismiss = { copyRequest = null },
+            onConfirmCopy = { sourceSessions, targetDays, mode, targetTimetableId ->
+                viewModel.copySessionsToDays(
+                    sourceSessions = sourceSessions,
+                    targetDays = targetDays,
+                    mode = mode,
+                    targetTimetableId = targetTimetableId,
+                )
+                copyRequest = null
+            },
+        )
+    }
+}

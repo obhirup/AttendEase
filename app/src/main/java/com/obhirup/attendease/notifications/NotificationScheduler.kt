@@ -1,0 +1,327 @@
+package com.obhirup.attendease.notifications
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import com.obhirup.attendease.data.model.AppSettings
+import com.obhirup.attendease.data.model.AttendanceRecord
+import com.obhirup.attendease.data.model.AttendanceStatus
+import com.obhirup.attendease.data.model.Holiday
+import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.domain.HolidayPolicy
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+enum class ReminderType(val wireName: String) {
+    CLASS_START("class_start"),
+    MISSED_MARK("missed_mark"),
+}
+
+data class ScheduledReminderTrigger(
+    val alarmId: Int,
+    val title: String,
+    val body: String,
+    val triggerAtMillis: Long,
+    val triggerDateTime: ZonedDateTime,
+    val channelId: String,
+    val type: ReminderType,
+    val dateKey: String,
+    val sessionId: String,
+)
+
+/**
+ * Rolling 7-day holiday-aware notification scheduler with exact-to-inexact AlarmManager fallback.
+ * Pure trigger calculation ([computeScheduledTriggers]) is decoupled for deterministic JVM testing.
+ */
+object NotificationScheduler {
+
+    private const val PREFS_NAME = "attendease_scheduled_alarms"
+    private const val KEY_ALARM_ENTRIES = "alarm_entries"
+    private const val DEFAULT_HORIZON_DAYS = 7
+
+    private val lock = Any()
+
+    /**
+     * Resolves the effective active timetable consistently across UI, ViewModel, and boot/alarm receivers.
+     */
+    fun resolveActiveTimetable(
+        settings: AppSettings,
+        timetables: List<Timetable>,
+    ): Timetable? {
+        val activeId = settings.activeTimetableId?.trim().orEmpty()
+        if (activeId.isNotEmpty()) {
+            timetables.firstOrNull { it.id == activeId && !it.isArchived }?.let { return it }
+        }
+        return timetables.firstOrNull { !it.isArchived } ?: timetables.firstOrNull()
+    }
+
+    /**
+     * Computes all upcoming triggers over the next [horizonDays] from [activeTimetable].
+     */
+    fun computeScheduledTriggers(
+        activeTimetable: Timetable?,
+        records: List<AttendanceRecord>,
+        settings: AppSettings,
+        holidays: List<Holiday>,
+        horizonDays: Int = DEFAULT_HORIZON_DAYS,
+        now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
+    ): List<ScheduledReminderTrigger> {
+        if ((!settings.enableClassReminder && !settings.enableMissedClassReminder) ||
+            activeTimetable == null ||
+            activeTimetable.sessions.isEmpty() ||
+            horizonDays <= 0
+        ) {
+            return emptyList()
+        }
+
+        val zone = now.zone
+        val today = now.toLocalDate()
+        val triggers = mutableListOf<ScheduledReminderTrigger>()
+        val usedAlarmIds = HashSet<Int>()
+
+        fun allocateUniqueId(key: String): Int {
+            var candidate = stableAlarmId(key)
+            while (!usedAlarmIds.add(candidate)) {
+                candidate = if (candidate == Int.MAX_VALUE) 1 else candidate + 1
+            }
+            return candidate
+        }
+
+        for (dayOffset in 0 until horizonDays) {
+            val targetDate = today.plusDays(dayOffset.toLong())
+            val isHoliday = HolidayPolicy.isHoliday(
+                date = targetDate,
+                settings = settings,
+                holidays = holidays,
+            )
+            if (settings.pauseRemindersOnHolidays && isHoliday) {
+                continue
+            }
+
+            val dateStr = HolidayPolicy.formatDate(targetDate)
+            val daySessions = activeTimetable.sessions.filter {
+                it.dayOfWeek == targetDate.dayOfWeek.value
+            }
+
+            for (session in daySessions) {
+                if (settings.enableClassReminder) {
+                    val startDateTime = ZonedDateTime.of(
+                        targetDate,
+                        LocalTime.of(session.startHour.coerceIn(0, 23), session.startMinute.coerceIn(0, 59)),
+                        zone,
+                    ).minusMinutes(settings.classReminderLeadMinutes.coerceAtLeast(0).toLong())
+
+                    if (startDateTime.isAfter(now)) {
+                        val leadText = if (settings.classReminderLeadMinutes == 0) {
+                            "starts now"
+                        } else {
+                            "starts in ${settings.classReminderLeadMinutes} minutes"
+                        }
+                        val roomLabel = session.room.trim().ifEmpty { "assigned hall" }
+                        triggers.add(
+                            ScheduledReminderTrigger(
+                                alarmId = allocateUniqueId("start|${session.id}|$dateStr"),
+                                title = "Upcoming Class: ${session.subject}",
+                                body = "${session.subject} in $roomLabel $leadText (${session.startTimeFormatted}).",
+                                triggerAtMillis = startDateTime.toInstant().toEpochMilli(),
+                                triggerDateTime = startDateTime,
+                                channelId = NotificationChannels.CLASS_CHANNEL_ID,
+                                type = ReminderType.CLASS_START,
+                                dateKey = dateStr,
+                                sessionId = session.id,
+                            ),
+                        )
+                    }
+                }
+
+                if (settings.enableMissedClassReminder) {
+                    val existing = records.firstOrNull {
+                        it.classSessionId == session.id && it.date == dateStr
+                    }
+                    if (existing == null || existing.status == AttendanceStatus.NOT_MARKED) {
+                        val missedDateTime = ZonedDateTime.of(
+                            targetDate,
+                            LocalTime.of(session.endHour.coerceIn(0, 23), session.endMinute.coerceIn(0, 59)),
+                            zone,
+                        ).plusMinutes(settings.missedReminderMinutesAfter.coerceAtLeast(0).toLong())
+
+                        if (missedDateTime.isAfter(now)) {
+                            triggers.add(
+                                ScheduledReminderTrigger(
+                                    alarmId = allocateUniqueId("missed|${session.id}|$dateStr"),
+                                    title = "Class Completed: Attendance Check",
+                                    body = "Did you attend ${session.subject} at ${session.startTimeFormatted}? Tap to log your status.",
+                                    triggerAtMillis = missedDateTime.toInstant().toEpochMilli(),
+                                    triggerDateTime = missedDateTime,
+                                    channelId = NotificationChannels.MISSED_CHANNEL_ID,
+                                    type = ReminderType.MISSED_MARK,
+                                    dateKey = dateStr,
+                                    sessionId = session.id,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        return triggers.sortedBy { it.triggerAtMillis }
+    }
+
+    /**
+     * Cancels all stale alarms and schedules the next rolling 7-day reminder window.
+     */
+    fun syncReminders(
+        context: Context,
+        activeTimetable: Timetable?,
+        records: List<AttendanceRecord>,
+        settings: AppSettings,
+        holidays: List<Holiday>,
+        horizonDays: Int = DEFAULT_HORIZON_DAYS,
+    ) {
+        val appContext = context.applicationContext
+        NotificationChannels.ensureCreated(appContext)
+        val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
+
+        synchronized(lock) {
+            cancelAllLocked(appContext, alarmManager)
+
+            val triggers = computeScheduledTriggers(
+                activeTimetable = activeTimetable,
+                records = records,
+                settings = settings,
+                holidays = holidays,
+                horizonDays = horizonDays,
+                now = ZonedDateTime.now(ZoneId.systemDefault()),
+            )
+            if (triggers.isEmpty()) return
+
+            val exactAllowed = NotificationChannels.canScheduleExactAlarms(appContext)
+            val scheduledEntries = mutableSetOf<String>()
+
+            for (trigger in triggers) {
+                val pendingIntent = buildAlarmPendingIntent(
+                    context = appContext,
+                    alarmId = trigger.alarmId,
+                    title = trigger.title,
+                    body = trigger.body,
+                    channelId = trigger.channelId,
+                    flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ) ?: continue
+
+                scheduleSafe(
+                    alarmManager = alarmManager,
+                    triggerAtMillis = trigger.triggerAtMillis,
+                    pendingIntent = pendingIntent,
+                    useExact = exactAllowed,
+                )
+                scheduledEntries.add("${trigger.alarmId}|${trigger.channelId}")
+            }
+
+            saveScheduledEntries(appContext, scheduledEntries)
+        }
+    }
+
+    fun cancelAll(context: Context) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
+        synchronized(lock) {
+            cancelAllLocked(appContext, alarmManager)
+        }
+    }
+
+    private fun cancelAllLocked(context: Context, alarmManager: AlarmManager) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val stored = prefs.getStringSet(KEY_ALARM_ENTRIES, emptySet()).orEmpty()
+        for (entry in stored) {
+            val parts = entry.split('|', limit = 2)
+            val alarmId = parts.getOrNull(0)?.toIntOrNull() ?: continue
+            val channelId = parts.getOrNull(1) ?: NotificationChannels.CLASS_CHANNEL_ID
+            val existing = buildAlarmPendingIntent(
+                context = context,
+                alarmId = alarmId,
+                title = null,
+                body = null,
+                channelId = channelId,
+                flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (existing != null) {
+                alarmManager.cancel(existing)
+                existing.cancel()
+            }
+        }
+        prefs.edit().remove(KEY_ALARM_ENTRIES).apply()
+    }
+
+    private fun saveScheduledEntries(context: Context, entries: Set<String>) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_ALARM_ENTRIES, entries)
+            .apply()
+    }
+
+    private fun scheduleSafe(
+        alarmManager: AlarmManager,
+        triggerAtMillis: Long,
+        pendingIntent: PendingIntent,
+        useExact: Boolean,
+    ) {
+        if (useExact) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent,
+                )
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact battery-friendly alarm below
+            }
+        }
+        try {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                pendingIntent,
+            )
+        } catch (_: Throwable) {
+            // Best-effort scheduling in constrained test or OS states
+        }
+    }
+
+    private fun buildAlarmPendingIntent(
+        context: Context,
+        alarmId: Int,
+        title: String?,
+        body: String?,
+        channelId: String,
+        flags: Int,
+    ): PendingIntent? {
+        val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ACTION_TRIGGER_REMINDER
+            putExtra(EXTRA_ALARM_ID, alarmId)
+            putExtra(EXTRA_CHANNEL_ID, channelId)
+            if (title != null) putExtra(EXTRA_TITLE, title)
+            if (body != null) putExtra(EXTRA_BODY, body)
+        }
+        return PendingIntent.getBroadcast(context, alarmId, intent, flags)
+    }
+
+    internal fun stableAlarmId(key: String): Int {
+        var hash = 0x811c9dc5L
+        for (ch in key) {
+            hash = hash xor ch.code.toLong()
+            hash = (hash * 0x01000193L) and 0x7fffffffL
+        }
+        val result = hash.toInt()
+        return if (result == 0) 1 else result
+    }
+
+    const val ACTION_TRIGGER_REMINDER = "com.obhirup.attendease.ACTION_TRIGGER_REMINDER"
+    const val EXTRA_ALARM_ID = "extra_alarm_id"
+    const val EXTRA_TITLE = "extra_title"
+    const val EXTRA_BODY = "extra_body"
+    const val EXTRA_CHANNEL_ID = "extra_channel_id"
+}

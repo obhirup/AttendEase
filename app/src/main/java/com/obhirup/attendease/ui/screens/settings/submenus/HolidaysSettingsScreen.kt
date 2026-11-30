@@ -1,0 +1,493 @@
+package com.obhirup.attendease.ui.screens.settings.submenus
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.domain.WeekdayLabels
+import com.obhirup.attendease.ui.components.AppCard
+import com.obhirup.attendease.ui.components.AppDatePickerDialog
+import com.obhirup.attendease.ui.components.AppDialog
+import com.obhirup.attendease.ui.components.GradientAppBar
+import com.obhirup.attendease.ui.components.rememberCollapsingHeaderBehavior
+import com.obhirup.attendease.ui.state.AttendEaseUiState
+import com.obhirup.attendease.ui.theme.LocalAppPalette
+import com.obhirup.attendease.ui.theme.appSwitchColors
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HolidaysSettingsScreen(
+    uiState: AttendEaseUiState,
+    onBack: () -> Unit,
+    onToggleWeeklyHoliday: (Int) -> Unit,
+    onToggleGrantOnHolidays: (Boolean) -> Unit,
+    onSaveCustomHoliday: (LocalDate, String, Boolean) -> Unit,
+    onRemoveHoliday: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalAppPalette.current
+    val settings = uiState.settings
+    val sortedHolidays = remember(uiState.store.holidays) {
+        uiState.store.holidays.sortedBy { it.date }
+    }
+    var showAddHolidayDialog by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val collapseBehavior = rememberCollapsingHeaderBehavior(
+        canScrollVertically = { scrollState.maxValue > 0 },
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .nestedScroll(collapseBehavior.nestedScrollConnection),
+    ) {
+        GradientAppBar(
+            title = "Weekly Holidays",
+            onNavigateBack = onBack,
+            collapseState = collapseBehavior.state,
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(scrollState)
+                .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Text(
+                    text = "Configure Weekly Off Days",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = palette.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Select which days count as recurring weekly holidays. You can unmark Sunday or mark any other days (Saturday, Friday, etc.).",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = palette.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WeekdayLabels.ShortDayEntries.forEach { (dayInt, dayName) ->
+                        val isHoliday = dayInt in settings.weeklyHolidays
+                        Surface(
+                            onClick = { onToggleWeeklyHoliday(dayInt) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isHoliday) palette.accent.copy(alpha = 0.2f) else palette.surface,
+                            border = BorderStroke(1.dp, if (isHoliday) palette.accent else palette.border),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                        ) {
+                            Text(
+                                text = dayName,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isHoliday) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (isHoliday) palette.accent else palette.textPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Text(
+                    text = "Holiday Attendance Behavior",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = palette.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleGrantOnHolidays(!settings.grantAttendanceOnHolidays) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Grant Attendance on Holidays",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = palette.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Automatically count timetable classes on holidays as Present instead of excluding them",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = settings.grantAttendanceOnHolidays,
+                        onCheckedChange = onToggleGrantOnHolidays,
+                        colors = appSwitchColors(palette),
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "When disabled (default), holidays are excluded from attendance so unmarked classes never count as missed. You can also override individual holidays on the Daily Attendance screen.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    color = palette.textMuted,
+                )
+            }
+
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Custom & Public Holidays",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = palette.textPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${sortedHolidays.size} planned break(s) on record",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { showAddHolidayDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, palette.accent),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Add",
+                            color = palette.accent,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                    }
+                }
+
+                if (sortedHolidays.isEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "No custom or public holidays added.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = palette.textMuted,
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = palette.border)
+                    val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
+                    sortedHolidays.forEachIndexed { idx, holiday ->
+                        val parsed = HolidayPolicy.parseLocalDate(holiday.date)
+                        val displayDate = parsed?.format(dateFmt) ?: holiday.date
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = holiday.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = displayDate,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        color = palette.textSecondary,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(palette.holiday.copy(alpha = 0.14f))
+                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                    ) {
+                                        Text(
+                                            text = if (holiday.isPublic && !holiday.isCustom) "Public" else "Custom",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = palette.holiday,
+                                        )
+                                    }
+                                }
+                            }
+                            if (parsed != null) {
+                                IconButton(onClick = { onRemoveHoliday(parsed) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Remove holiday",
+                                        tint = palette.alert,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < sortedHolidays.lastIndex) {
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddHolidayDialog) {
+        AddCustomHolidayDialog(
+            defaultGrant = settings.grantAttendanceOnHolidays,
+            onDismiss = { showAddHolidayDialog = false },
+            onSave = { date, title, grant ->
+                onSaveCustomHoliday(date, title, grant)
+                showAddHolidayDialog = false
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddCustomHolidayDialog(
+    defaultGrant: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (LocalDate, String, Boolean) -> Unit,
+) {
+    val palette = LocalAppPalette.current
+    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf("") }
+    var grantAttendance by remember { mutableStateOf(defaultGrant) }
+    val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
+
+    AppDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(20.dp),
+        horizontalMargin = 20.dp,
+        maxWidth = 420.dp,
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "Add Custom Holiday",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = palette.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.surfaceSubtle,
+                    border = BorderStroke(1.dp, palette.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = selectedDate.format(dateFmt),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = palette.textPrimary,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Holiday Title") },
+                    placeholder = { Text("e.g. Cultural Fest") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.textSecondary,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = palette.accent,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { grantAttendance = !grantAttendance }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Grant attendance credit",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        color = palette.textPrimary,
+                    )
+                    Switch(
+                        checked = grantAttendance,
+                        onCheckedChange = { grantAttendance = it },
+                        colors = appSwitchColors(palette),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = palette.textSecondary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onSave(selectedDate, title.trim().ifEmpty { "Holiday" }, grantAttendance)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = palette.onAccent,
+                        ),
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        AppDatePickerDialog(
+            state = pickerState,
+            onDismissRequest = { showDatePicker = false },
+            onConfirm = {
+                pickerState.selectedDateMillis?.let { millis ->
+                    selectedDate = Instant.ofEpochMilli(millis)
+                        .atZone(ZoneOffset.UTC)
+                        .toLocalDate()
+                }
+                showDatePicker = false
+            },
+        )
+    }
+}
