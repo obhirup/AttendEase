@@ -108,7 +108,6 @@ cd AttendEase
 - **Lexend** — Designed by Bonnie Shaver-Troup, Thomas Jockin, Santiago Orozco, Héctor Gómez, and Superunion. Licensed under the SIL Open Font License, Version 1.1.
 - **Figtree** — Designed by Erik D. Kennedy ([github.com/erikdkennedy/figtree](https://github.com/erikdkennedy/figtree)). Licensed under the SIL Open Font License, Version 1.1.
 - **YTXTube** ([Koustubh12345/YTXTube](https://github.com/Koustubh12345/YTXTube)) — Inspiration for the liquid glass floating navigation bar mechanics.
-- **Cashew** ([jameskokoska/Cashew](https://github.com/jameskokoska/Cashew)) — Inspiration for the scroll-reactive collapsing header and bottom gradient styling.
 
 ---
 
