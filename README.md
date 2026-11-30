@@ -30,7 +30,7 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 - **Focus & Performance Controls:** Three independent toggles under Settings → Focus (`Disable Animations`, `Disable Translucency`, and `Monochrome Mode`).
 - **Refined AMOLED & Popup Surfaces:** Lower-glare AMOLED contrast palette, uniform hairline popup borders, and subtle live `6.dp` background blur behind dialogs and dropdown menus.
 - **Holiday-Aware Native Reminders:** Rolling 7-day `AlarmManager` notification scheduling with exact-alarm guidance plus automatic reboot and timezone/time-change rescheduling.
-- **Native Monochrome Themed Icons:** Android 13+ Material You and Nothing OS 4.0 themed monochrome launcher support across all 6 selectable adaptive icon variants.
+- **Native Monochrome Themed Icons:** Android 13+ Material You themed monochrome launcher support across all 6 selectable adaptive icon variants.
 - **Timetable & Catalog Refinements:** Unified Timetable Manager, dedicated `Archived Timetables` settings submenu, read-only Timetable class overview dialog on tap, anchor-matched dropdown widths, alphabetical Subject/Teacher sorting, and SAF backup folder reporting.
 
 ---
