@@ -26,8 +26,8 @@ android {
         applicationId = "com.obhirup.attendease"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-beta"
+        versionCode = 4
+        versionName = "0.3.5-beta"
     }
 
     signingConfigs {
@@ -43,7 +43,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -63,6 +64,20 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/AL2.0",
+                "/META-INF/LGPL2.1",
+                "/META-INF/LICENSE*",
+                "/META-INF/**/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/**/NOTICE*",
+                "DebugProbesKt.bin",
+            )
+        }
     }
 }
 

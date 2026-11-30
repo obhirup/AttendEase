@@ -7,7 +7,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
-[![Release](https://img.shields.io/badge/Release-v0.3.0--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.0-beta)
+[![Release](https://img.shields.io/badge/Release-v0.3.5--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.5-beta)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -22,32 +22,30 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 
 ---
 
-## What's New in v0.3.0-beta
+## What's New in v0.3.5-beta
 
-- **Native Kotlin + Jetpack Compose Rewrite:** Rebuilt UI and state architecture in Material 3 with `com.obhirup.attendease` package continuity and full `v0.2.0-beta` JSON backup compatibility.
-- **Liquid Glass Navigation Bar:** Floating bottom navigation bar with tactile drag-to-scrub physics, progressive bottom blur and darkening scrim powered by Haze `2.1.0`, and vertical-overflow auto-hide.
-- **Collapsing Header & Tonal Gradients:** Scroll-reactive collapsing header in Settings paired with prominent tonal top gradients across tabs.
-- **Focus & Performance Controls:** Three independent toggles under Settings → Focus (`Disable Animations`, `Disable Translucency`, and `Monochrome Mode`).
-- **Refined AMOLED & Popup Surfaces:** Lower-glare AMOLED contrast palette, uniform hairline popup borders, and subtle live `6.dp` background blur behind dialogs and dropdown menus.
-- **Holiday-Aware Native Reminders:** Rolling 7-day `AlarmManager` notification scheduling with exact-alarm guidance plus automatic reboot and timezone/time-change rescheduling.
-- **Native Monochrome Themed Icons:** Android 13+ Material You themed monochrome launcher support across all 6 selectable adaptive icon variants.
-- **Timetable & Catalog Refinements:** Unified Timetable Manager, dedicated `Archived Timetables` settings submenu, read-only Timetable class overview dialog on tap, anchor-matched dropdown widths, alphabetical Subject/Teacher sorting, and SAF backup folder reporting.
+- **Configurable Default Class Duration:** Set your preferred default session duration under **Settings → Attendance & Timetable** (`45 min` default) to auto-fill class end times while preserving backup parity.
+- **Teacher Initials on Class Cards:** Quickly recognize instructors directly from compact initials badges rendered on Timetable list cards and calendar blocks.
+- **Back-to-Back Add Next Class:** Create consecutive sessions straight from any class card menu via **Add Next Class**, pre-filling the start time and default duration.
+- **Same-Day & Multi-Target Copy:** Copy selected classes to the same weekday or across timetables and days with target time shifting.
+- **Long-Press Multi-Select & Batch Actions:** Long-press Timetable cards in List or Calendar view for multi-select (`Select All`, batch **Copy**, and atomic batch **Delete**) with full Focus mode support.
+- **R8 Release Hardening & Timetable Terminology Audit:** Unified `"Timetable"` user-facing terminology, refined Compose performance (`@Immutable` models, `contentType` keys), and enabled R8 minification plus resource shrinking for a smaller, faster release APK.
 
 ---
 
 ## Core Features
 
 ### Daily Attendance & Holiday Controls
-- Mark scheduled sessions as **Present**, **Late**, or **Absent**, or pause tracking via holidays.
+- Mark timetable sessions as **Present**, **Late**, or **Absent**, or pause tracking via holidays.
 - **Optional Points System:** Configure custom percentage credit for late arrivals or opt out of weighted points completely.
 - **Holidays:** Configure recurring weekly holidays, date-range/custom holidays, and per-holiday attendance grant overrides.
 - Edit or backfill historical logs from both the Daily view and History screens.
 
 ### Timetable Management
-- **Multi-Timetable Support:** Maintain separate timetables (e.g., per semester or lab batch), switch the active timetable, and archive older schedules to keep lists tidy.
-- **Day & Week Views:** Browse `Mon–Sun` tabs or inspect the full schedule in a scrollable weekly calendar grid; tap any class card for a clean read-only overview.
-- **Flexible Copy Tool:** Copy single classes, selected slots, or full days across weekdays using either **Add** or **Replace** mode.
-- **Subjects & Teachers Catalog:** Organise subjects and multi-subject teachers alphabetically with built-in category icons and optional local custom teacher photos.
+- **Multi-Timetable Support:** Maintain separate timetables (e.g., per semester or lab batch), switch the active timetable, and archive older timetables to keep lists tidy.
+- **Day & Week Views:** Browse `Mon–Sun` tabs or inspect the full timetable in a scrollable weekly calendar grid; tap any class card for a clean read-only overview or long-press to multi-select for batch copy/delete.
+- **Flexible Copy & Back-to-Back Creation:** Copy single classes, selected slots, or full days across the same day or other weekdays (**Add** or **Replace** mode), or chain sessions with **Add Next Class** and configurable default duration.
+- **Subjects & Teachers Catalog:** Organise subjects and multi-subject teachers alphabetically with built-in category icons, computed initials, and optional local custom teacher photos.
 
 ### Dashboard, Analytics & History
 - **Overall Progress Ring:** Instant visual summary of attendance percentage against your target threshold.
@@ -56,12 +54,12 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 
 ### Appearance, Focus & Customization
 - **4 Theme Modes:** `System`, `Light`, `Dark`, `AMOLED`.
-- **6 Accent Colors & 6 Adaptive App Icons:** `Iris Pastel`, `Blue`, `Pastel Red`, `Pink`, `Emerald`, and `Amber`, including dynamic launcher icon switching and monochrome themed icon layers.
-- **Navigation & Focus Preferences:** Hideable navigation bar labels plus independent **Disable Animations**, **Disable Translucency**, and **Monochrome Mode** toggles.
+- **6 Accent Colors & 6 Adaptive App Icons:** `Iris Pastel`, `Blue`, `Pastel Red`, `Pink`, `Emerald`, and `Amber`, including dynamic launcher icon switching and Android 13+ monochrome themed icon layers.
+- **Navigation & Focus Preferences:** Hideable navigation bar labels plus independent **Disable Animations**, **Disable Translucency**, and **Monochrome Mode** toggles across liquid-glass navigation bar (`GlassNavBar`) and live popup blurs.
 
 ### Offline Privacy & Local Backup
 - All timetables, attendance logs, settings, and teacher photos stay strictly on-device using Jetpack DataStore and local JSON storage.
-- Export and import portable JSON backups via Android's Storage Access Framework (`v0.2.0-beta` and `v0.3.0-beta` backups supported).
+- Export and import portable JSON backups via Android's Storage Access Framework (`v0.2.0-beta`, `v0.3.0-beta`, and `v0.3.5-beta` backups supported).
 
 ---
 

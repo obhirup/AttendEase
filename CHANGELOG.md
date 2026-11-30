@@ -5,6 +5,20 @@ All notable changes to AttendEase are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5-beta] - 2026-11-30
+
+### Added
+- **Default Class Duration Setting:** Configurable default class length under **Settings → Attendance & Timetable** (`45 min` default) that automatically fills the end time when choosing a start time in the Add/Edit Class editor, with full JSON backup compatibility (`v0.2.0-beta` / `v0.3.0-beta` / `v0.3.5-beta`).
+- **Teacher Initials on Class Cards:** Displays computed teacher initials badges on timetable class cards and weekly calendar slots for quick visual identification.
+- **Back-to-Back Add Next Class:** Added `"Add Next Class"` to class card overflow menus to immediately schedule a consecutive session starting at the previous class end time using the default duration.
+- **Same-Day Copy:** Extended the **Copy** dialog to support copying one or more classes onto the same weekday (within the active timetable or across timetables) with custom or auto-shifted target start times and conflict awareness.
+- **Timetable Long-Press Multi-Select & Batch Actions:** Long-press any class card in List or Calendar view to enter multi-select mode with a contextual top bar (`Select All`, batch **Copy**, and atomic batch **Delete**) honoring `disableAnimations`, `disableTranslucency`, and `monochromeMode`.
+
+### Changed
+- **Timetable Terminology Unification:** Audited and standardized all user-facing strings across screens, dialogs, snackbars, and settings to consistently use `"Timetable"` / `"Timetables"` / `"College Timetable"`.
+- **Compose & Codebase Cleanup:** Removed dead helpers, annotated immutable models with `@Immutable`, added `LazyColumn` `contentType` keys, and reduced redundant allocations and recompositions across Timetable, Dashboard, Catalog, and History views.
+- **Release Hardening & APK Optimization:** Enabled R8 full-mode code minification (`isMinifyEnabled = true`), resource shrinking (`isShrinkResources = true`), redundant `META-INF` / `DebugProbesKt.bin` packaging exclusions, and targeted ProGuard/R8 rules for Kotlinx Serialization, persisted enums, and manifest components (`versionCode = 4`).
+
 ## [0.3.0-beta] - 2026-11-30
 
 ### Added
@@ -38,5 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial beta release built with Flutter (`provider`, `shared_preferences`, `intl`).
 - Daily attendance tracking (Present / Late / Absent with custom late weighting and holidays), multi-timetable management with archiving, dashboard analytics with bunk predictor and goal tracker, 20-week heatmap, selectable light/dark/AMOLED accent themes, class reminders, and local JSON backup/restore.
 
+[0.3.5-beta]: https://github.com/obhirup/AttendEase/compare/v0.3.0-beta...v0.3.5-beta
 [0.3.0-beta]: https://github.com/obhirup/AttendEase/compare/v0.2.0-beta...v0.3.0-beta
 [0.2.0-beta]: https://github.com/obhirup/AttendEase/releases/tag/v0.2.0-beta
