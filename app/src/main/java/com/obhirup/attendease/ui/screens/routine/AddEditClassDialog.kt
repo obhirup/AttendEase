@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
+import com.obhirup.attendease.domain.computeDefaultEndTime
 import com.obhirup.attendease.domain.sortedAlphabetically
 import com.obhirup.attendease.ui.components.CatalogIcons
 import com.obhirup.attendease.ui.components.FocusModeMedia
@@ -174,10 +175,24 @@ fun AddEditClassDialog(
     var dayOfWeek by remember(existingSession, initialDayOfWeek) {
         mutableIntStateOf(existingSession?.dayOfWeek ?: initialDayOfWeek.coerceIn(1, 7))
     }
-    var startHour by remember(existingSession) { mutableIntStateOf(existingSession?.startHour ?: 9) }
-    var startMinute by remember(existingSession) { mutableIntStateOf(existingSession?.startMinute ?: 0) }
-    var endHour by remember(existingSession) { mutableIntStateOf(existingSession?.endHour ?: 10) }
-    var endMinute by remember(existingSession) { mutableIntStateOf(existingSession?.endMinute ?: 30) }
+    val defaultDurationMinutes = uiState.settings.defaultClassDurationMinutes
+    val initialStartHour = existingSession?.startHour ?: 9
+    val initialStartMinute = existingSession?.startMinute ?: 0
+    val (initialEndHour, initialEndMinute) = remember(existingSession, defaultDurationMinutes) {
+        if (existingSession != null) {
+            existingSession.endHour to existingSession.endMinute
+        } else {
+            computeDefaultEndTime(
+                startHour = initialStartHour,
+                startMinute = initialStartMinute,
+                durationMinutes = defaultDurationMinutes,
+            )
+        }
+    }
+    var startHour by remember(existingSession) { mutableIntStateOf(initialStartHour) }
+    var startMinute by remember(existingSession) { mutableIntStateOf(initialStartMinute) }
+    var endHour by remember(existingSession) { mutableIntStateOf(initialEndHour) }
+    var endMinute by remember(existingSession) { mutableIntStateOf(initialEndMinute) }
     var defaultPoints by remember(existingSession) { mutableDoubleStateOf(existingSession?.defaultPoints ?: 1.0) }
     var colorValue by remember(existingSession) {
         mutableLongStateOf(existingSession?.colorValue ?: AppColors.ClassColorOptions.first())
@@ -796,8 +811,18 @@ fun AddEditClassDialog(
             initialMinute = startMinute,
             onDismiss = { showStartTimePicker = false },
             onConfirm = { h, m ->
+                val startChanged = h != startHour || m != startMinute
                 startHour = h
                 startMinute = m
+                if (startChanged) {
+                    val (autoEndHour, autoEndMinute) = computeDefaultEndTime(
+                        startHour = h,
+                        startMinute = m,
+                        durationMinutes = defaultDurationMinutes,
+                    )
+                    endHour = autoEndHour
+                    endMinute = autoEndMinute
+                }
                 showStartTimePicker = false
             },
         )

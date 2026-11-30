@@ -530,6 +530,7 @@ private fun DailyClassCard(
                 session = session,
                 resolvedTeacher = resolvedTeacher,
                 avatarSize = 38.dp,
+                useInitials = true,
             )
         }
 

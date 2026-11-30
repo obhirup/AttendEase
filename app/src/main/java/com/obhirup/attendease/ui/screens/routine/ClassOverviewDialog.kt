@@ -37,6 +37,7 @@ import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
 import com.obhirup.attendease.domain.WeekdayLabels
+import com.obhirup.attendease.domain.formatDurationMinutes
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppDialog
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
@@ -54,15 +55,7 @@ fun formatClassDuration(
 ): String {
     val startTotal = startHour * 60 + startMinute
     val endTotal = endHour * 60 + endMinute
-    val diff = endTotal - startTotal
-    if (diff <= 0) return ""
-    val hours = diff / 60
-    val mins = diff % 60
-    return when {
-        hours > 0 && mins > 0 -> "$hours hr $mins min"
-        hours > 0 -> "$hours hr"
-        else -> "$mins min"
-    }
+    return formatDurationMinutes(endTotal - startTotal)
 }
 
 /**

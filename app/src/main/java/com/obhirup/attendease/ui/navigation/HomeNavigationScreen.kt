@@ -344,6 +344,7 @@ fun HomeNavigationScreen(
         ) {
             AttendanceScheduleSettingsScreen(
                 archivedCount = uiState.archivedTimetables.size,
+                defaultClassDurationMinutes = uiState.settings.defaultClassDurationMinutes,
                 onBack = {
                     settingsBackStack = settingsBackStack.filterNot {
                         it == SettingsOverlayRoute.ATTENDANCE_SCHEDULE
@@ -362,6 +363,7 @@ fun HomeNavigationScreen(
                 onOpenNotifications = {
                     settingsBackStack = settingsBackStack + SettingsOverlayRoute.NOTIFICATIONS
                 },
+                onSetDefaultClassDurationMinutes = viewModel::setDefaultClassDurationMinutes,
             )
         }
 

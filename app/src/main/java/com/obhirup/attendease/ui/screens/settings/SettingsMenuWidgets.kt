@@ -1,6 +1,7 @@
 package com.obhirup.attendease.ui.screens.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +37,7 @@ data class SettingsMenuItem(
     val title: String,
     val subtitle: String,
     val iconColor: Color? = null,
+    val trailingBadge: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -110,6 +113,27 @@ private fun SettingsMenuTileCard(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
+            if (item.trailingBadge != null) {
+                val badgeShape = RoundedCornerShape(8.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(badgeShape)
+                        .background(resolvedAccent.copy(alpha = 0.12f), badgeShape)
+                        .border(1.dp, resolvedAccent.copy(alpha = 0.30f), badgeShape)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = item.trailingBadge,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = resolvedAccent,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,

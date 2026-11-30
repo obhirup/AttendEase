@@ -712,6 +712,10 @@ class AttendEaseViewModel(
         viewModelScope.launch { settingsRepository.setActiveTimetableId(id) }
     }
 
+    fun setDefaultClassDurationMinutes(minutes: Int) {
+        viewModelScope.launch { settingsRepository.setDefaultClassDurationMinutes(minutes) }
+    }
+
     fun markNotificationPermissionRequested() {
         viewModelScope.launch { settingsRepository.markNotificationPermissionRequested() }
     }

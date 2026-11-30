@@ -176,6 +176,7 @@ class PersistenceAndBackupTest {
         assertTrue(s.disableAnimations)
         assertFalse(s.disableTranslucency)
         assertEquals("tt_sem5", s.activeTimetableId)
+        assertEquals(45, s.defaultClassDurationMinutes)
 
         assertEquals(Teacher.ICON_MALE, parsed.teachers.first().defaultIcon)
         assertEquals(listOf("sub_1"), parsed.teachers.first().subjectIds)
@@ -261,6 +262,7 @@ class PersistenceAndBackupTest {
                 disableTranslucency = true,
                 monochromeMode = true,
                 activeTimetableId = "tt_1",
+                defaultClassDurationMinutes = 75,
             ),
             subjects = listOf(
                 Subject(id = "sub_1", name = "OS", iconKey = "coding", imagePath = "/tmp/os.png", colorValue = 0xFF38BDF8L),

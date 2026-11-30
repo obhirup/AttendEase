@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
+import com.obhirup.attendease.domain.formatTeacherInitials
 import com.obhirup.attendease.ui.theme.AppColors
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import kotlinx.coroutines.Dispatchers
@@ -232,11 +233,17 @@ fun SessionTeacherBadge(
     modifier: Modifier = Modifier,
     avatarSize: Dp = 38.dp,
     maxWidth: Dp = 76.dp,
+    useInitials: Boolean = false,
 ) {
     val palette = LocalAppPalette.current
     val teacherName = resolvedTeacher?.name
         ?: session.teacherName?.trim()?.takeIf { it.isNotEmpty() }
         ?: return
+    val displayLabel = if (useInitials) {
+        formatTeacherInitials(teacherName).ifEmpty { teacherName }
+    } else {
+        teacherName
+    }
 
     Column(
         modifier = modifier.widthIn(min = avatarSize, max = maxWidth),
@@ -275,7 +282,7 @@ fun SessionTeacherBadge(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = teacherName,
+            text = displayLabel,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

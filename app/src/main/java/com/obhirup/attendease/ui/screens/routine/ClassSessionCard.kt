@@ -116,6 +116,7 @@ fun ClassSessionCard(
             SessionTeacherBadge(
                 session = session,
                 resolvedTeacher = resolvedTeacher,
+                useInitials = true,
             )
 
             Box {

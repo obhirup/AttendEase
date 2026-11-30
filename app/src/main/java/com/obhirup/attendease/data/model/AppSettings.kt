@@ -1,5 +1,7 @@
 package com.obhirup.attendease.data.model
 
+import com.obhirup.attendease.domain.DEFAULT_CLASS_DURATION_MINUTES
+import com.obhirup.attendease.domain.clampClassDurationMinutes
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -44,6 +46,7 @@ data class AppSettings(
     val disableTranslucency: Boolean = false,
     val monochromeMode: Boolean = false,
     val activeTimetableId: String? = null,
+    val defaultClassDurationMinutes: Int = DEFAULT_CLASS_DURATION_MINUTES,
 ) {
     val amoledMode: Boolean
         get() = themeOption == ThemeOption.AMOLED
@@ -101,6 +104,7 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
             } else {
                 put("activeTimetableId", JsonNull)
             }
+            put("defaultClassDurationMinutes", clampClassDurationMinutes(value.defaultClassDurationMinutes))
         }
         jsonEncoder.encodeJsonElement(jsonObj)
     }
@@ -170,6 +174,9 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
             disableTranslucency = disableTranslucency,
             monochromeMode = monochromeMode,
             activeTimetableId = obj.stringOrNull("activeTimetableId"),
+            defaultClassDurationMinutes = clampClassDurationMinutes(
+                obj.intOrNull("defaultClassDurationMinutes") ?: DEFAULT_CLASS_DURATION_MINUTES,
+            ),
         )
     }
 

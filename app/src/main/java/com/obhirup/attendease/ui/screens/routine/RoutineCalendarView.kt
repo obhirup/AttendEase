@@ -389,6 +389,7 @@ fun RoutineCalendarView(
                                     session = session,
                                     resolvedTeacher = resolvedTeacher,
                                     avatarSize = 34.dp,
+                                    useInitials = true,
                                 )
                             }
                         }

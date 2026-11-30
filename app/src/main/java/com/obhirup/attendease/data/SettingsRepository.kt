@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.obhirup.attendease.data.model.AccentColor
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.ThemeOption
+import com.obhirup.attendease.domain.clampClassDurationMinutes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -147,6 +148,9 @@ class SettingsRepository(
     suspend fun setActiveTimetableId(id: String?) =
         updateSettings { it.copy(activeTimetableId = id) }
 
+    suspend fun setDefaultClassDurationMinutes(minutes: Int) =
+        updateSettings { it.copy(defaultClassDurationMinutes = clampClassDurationMinutes(minutes)) }
+
     suspend fun markNotificationPermissionRequested() {
         dataStore.edit { prefs ->
             prefs[KEY_NOTIF_PERM_REQUESTED] = true
@@ -224,6 +228,9 @@ class SettingsRepository(
             disableTranslucency = disableTranslucency,
             monochromeMode = monochromeMode,
             activeTimetableId = prefs[KEY_ACTIVE_TIMETABLE_ID],
+            defaultClassDurationMinutes = clampClassDurationMinutes(
+                prefs[KEY_DEFAULT_CLASS_DURATION_MINUTES] ?: defaults.defaultClassDurationMinutes,
+            ),
         )
     }
 
@@ -262,6 +269,9 @@ class SettingsRepository(
         } else {
             prefs.remove(KEY_ACTIVE_TIMETABLE_ID)
         }
+        prefs[KEY_DEFAULT_CLASS_DURATION_MINUTES] = clampClassDurationMinutes(
+            settings.defaultClassDurationMinutes,
+        )
     }
 
     companion object {
@@ -289,6 +299,7 @@ class SettingsRepository(
         private val KEY_FOCUS_MODE = booleanPreferencesKey("focus_mode")
         private val KEY_PERFORMANCE_MODE = booleanPreferencesKey("performance_mode")
         private val KEY_ACTIVE_TIMETABLE_ID = stringPreferencesKey("active_timetable_id")
+        private val KEY_DEFAULT_CLASS_DURATION_MINUTES = intPreferencesKey("default_class_duration_minutes")
         private val KEY_NOTIF_PERM_REQUESTED = booleanPreferencesKey("notification_permission_requested")
 
         fun create(context: Context): SettingsRepository =
