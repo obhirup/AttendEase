@@ -106,13 +106,7 @@ fun AppearanceSettingsScreen(
                     ),
                     color = palette.textPrimary,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Choose System, Light, Dark, or AMOLED appearance",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = palette.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -154,9 +148,9 @@ fun AppearanceSettingsScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
-                HorizontalDivider(color = palette.border)
                 Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = palette.border)
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "Accent Color",
@@ -166,16 +160,14 @@ fun AppearanceSettingsScreen(
                     ),
                     color = palette.textPrimary,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (palette.monochromeMode) {
-                        "Saved for when Monochrome Mode is turned off"
-                    } else {
-                        "Select your preferred accent theme"
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = palette.textSecondary,
-                )
+                if (palette.monochromeMode) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Saved for when Monochrome Mode is turned off",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = palette.textSecondary,
+                    )
+                }
                 Spacer(modifier = Modifier.height(12.dp))
 
                 FlowRow(
@@ -220,33 +212,26 @@ fun AppearanceSettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(color = palette.border)
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onToggleShowHeatmap(!settings.showAttendanceHeatmap) }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Attendance Heatmap",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Show the contribution-style attendance grid on Dashboard",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = palette.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = "Attendance Heatmap",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Switch(
                         checked = settings.showAttendanceHeatmap,

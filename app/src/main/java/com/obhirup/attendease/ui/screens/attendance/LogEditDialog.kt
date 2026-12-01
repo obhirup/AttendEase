@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.HighlightOff
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Close
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,14 +56,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.obhirup.attendease.data.model.AbsenceReason
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.ClassSession
 import com.obhirup.attendease.ui.components.AppDialog
 import com.obhirup.attendease.ui.theme.LocalAppPalette
+import com.obhirup.attendease.ui.theme.appSwitchColors
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,14 +74,15 @@ fun LogEditDialog(
     record: AttendanceRecord,
     defaultLateWeight: Double,
     usePointsSystem: Boolean,
+    inheritedCancelledGrant: Boolean = false,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
     onSave: (
         status: AttendanceStatus,
         points: Double,
         lateWeight: Double,
-        absenceReason: AbsenceReason?,
         note: String,
+        grantAttendanceOverride: Boolean?,
     ) -> Unit,
 ) {
     val palette = LocalAppPalette.current
@@ -92,8 +96,12 @@ fun LogEditDialog(
     val lateWeight = remember(record, defaultLateWeight) {
         if (record.isConducted) record.lateWeight else defaultLateWeight
     }
-    var absenceReason by remember(record) { mutableStateOf(record.absenceReason) }
     var note by remember(record) { mutableStateOf(record.note) }
+    var grantAttendanceOverride by remember(record) {
+        mutableStateOf(
+            if (initialStatus == AttendanceStatus.CANCELLED) record.grantAttendanceOverride else null,
+        )
+    }
 
     AppDialog(
         onDismissRequest = onDismiss,
@@ -167,7 +175,7 @@ fun LogEditDialog(
                             isSelected = status == AttendanceStatus.PRESENT,
                             onClick = {
                                 status = AttendanceStatus.PRESENT
-                                absenceReason = null
+                                grantAttendanceOverride = null
                             },
                         )
                         if (usePointsSystem) {
@@ -179,7 +187,7 @@ fun LogEditDialog(
                                 isSelected = status == AttendanceStatus.LATE,
                                 onClick = {
                                     status = AttendanceStatus.LATE
-                                    absenceReason = null
+                                    grantAttendanceOverride = null
                                 },
                             )
                         }
@@ -188,7 +196,17 @@ fun LogEditDialog(
                             icon = Icons.Outlined.HighlightOff,
                             color = palette.absent,
                             isSelected = status == AttendanceStatus.ABSENT,
-                            onClick = { status = AttendanceStatus.ABSENT },
+                            onClick = {
+                                status = AttendanceStatus.ABSENT
+                                grantAttendanceOverride = null
+                            },
+                        )
+                        StatusOptionPill(
+                            label = "Cancelled",
+                            icon = Icons.Outlined.EventBusy,
+                            color = palette.textSecondary,
+                            isSelected = status == AttendanceStatus.CANCELLED,
+                            onClick = { status = AttendanceStatus.CANCELLED },
                         )
                         StatusOptionPill(
                             label = "Unmarked",
@@ -197,9 +215,50 @@ fun LogEditDialog(
                             isSelected = status == AttendanceStatus.NOT_MARKED,
                             onClick = {
                                 status = AttendanceStatus.NOT_MARKED
-                                absenceReason = null
+                                grantAttendanceOverride = null
                             },
                         )
+                    }
+
+                    if (status == AttendanceStatus.CANCELLED) {
+                        val effectiveCancelledGrant = grantAttendanceOverride ?: inheritedCancelledGrant
+                        val toggleShape = RoundedCornerShape(12.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(toggleShape)
+                                .background(
+                                    if (effectiveCancelledGrant) palette.present.copy(alpha = 0.10f) else palette.surfaceSubtle,
+                                    toggleShape,
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (effectiveCancelledGrant) palette.present.copy(alpha = 0.40f) else palette.border,
+                                    shape = toggleShape,
+                                )
+                                .clickable { grantAttendanceOverride = !effectiveCancelledGrant }
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Grant Attendance",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = if (effectiveCancelledGrant) palette.present else palette.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = effectiveCancelledGrant,
+                                onCheckedChange = { checked -> grantAttendanceOverride = checked },
+                                colors = appSwitchColors(palette),
+                            )
+                        }
                     }
 
                     if (usePointsSystem) {
@@ -283,52 +342,6 @@ fun LogEditDialog(
                         }
                     }
 
-                    if (status == AttendanceStatus.ABSENT) {
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Text(
-                            text = "Absence Reason",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AbsenceReason.entries.forEach { reason ->
-                                val isSel = absenceReason == reason
-                                FilterChip(
-                                    selected = isSel,
-                                    onClick = {
-                                        absenceReason = if (isSel) null else reason
-                                    },
-                                    label = {
-                                        Text(
-                                            text = reason.label,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = palette.absent.copy(alpha = 0.15f),
-                                        selectedLabelColor = palette.absent,
-                                        containerColor = palette.surfaceSubtle,
-                                        labelColor = palette.textPrimary,
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = isSel,
-                                        borderColor = palette.border,
-                                        selectedBorderColor = palette.absent,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         text = "Quick Notes / Tag",
@@ -368,12 +381,12 @@ fun LogEditDialog(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (onDelete != null && record.isConducted) {
+                    if (onDelete != null && record.isLogged) {
                         TextButton(
                             onClick = onDelete,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -389,25 +402,32 @@ fun LogEditDialog(
                                 text = "Clear",
                                 color = palette.alert,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                    } else {
-                        Spacer(modifier = Modifier.width(1.dp))
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         TextButton(onClick = onDismiss) {
-                            Text("Cancel", color = palette.textSecondary)
+                            Text(
+                                text = "Cancel",
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
                         Button(
                             onClick = {
                                 onSave(
                                     status,
                                     points,
                                     lateWeight,
-                                    if (status == AttendanceStatus.ABSENT) absenceReason else null,
                                     note.trim(),
+                                    if (status == AttendanceStatus.CANCELLED) grantAttendanceOverride else null,
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -415,9 +435,14 @@ fun LogEditDialog(
                                 containerColor = palette.accent,
                                 contentColor = palette.onAccent,
                             ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                         ) {
-                            Text("Save Record", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Save Record",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }

@@ -11,7 +11,6 @@ import com.obhirup.attendease.data.AvatarStorage
 import com.obhirup.attendease.data.BackupData
 import com.obhirup.attendease.data.BackupSerializer
 import com.obhirup.attendease.data.SettingsRepository
-import com.obhirup.attendease.data.model.AbsenceReason
 import com.obhirup.attendease.data.model.AccentColor
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
@@ -70,13 +69,25 @@ data class DailyAttendanceViewState(
     val isWeeklyHoliday: Boolean,
     val hasExplicitHolidayEntry: Boolean,
     val grantHolidayAttendance: Boolean,
-)
+    val grantCancelledDayAttendance: Boolean = false,
+) {
+    val allSessionsCancelled: Boolean
+        get() = sessions.isNotEmpty() && sessions.all { session ->
+            recordsBySessionId[session.id]?.status == AttendanceStatus.CANCELLED
+        }
+
+    val hasAnyCancelledSession: Boolean
+        get() = sessions.any { session ->
+            recordsBySessionId[session.id]?.status == AttendanceStatus.CANCELLED
+        }
+}
 
 @Immutable
 data class DashboardViewState(
     val selectedFilterId: String,
     val stats: AttendanceStatsSummary,
     val effectiveHeatmapRecords: List<AttendanceRecord>,
+    val cancelledHeatmapRecords: List<AttendanceRecord> = emptyList(),
     val heatmapGrid: HeatmapGrid,
 )
 
@@ -160,6 +171,18 @@ data class AttendEaseUiState(
         } else {
             false
         }
+        val allCancelled = sessions.isNotEmpty() && sessions.all { session ->
+            recordsMap[session.id]?.status == AttendanceStatus.CANCELLED
+        }
+        val grantCancelled = if (!isHoliday && allCancelled) {
+            sessions.all { session ->
+                recordsMap[session.id]?.let {
+                    AttendanceCalculator.isCancelledRecordGranted(it, settings)
+                } == true
+            }
+        } else {
+            false
+        }
         return DailyAttendanceViewState(
             date = date,
             timetableId = tt?.id.orEmpty(),
@@ -170,6 +193,7 @@ data class AttendEaseUiState(
             isWeeklyHoliday = isWeekly,
             hasExplicitHolidayEntry = hasExplicitEntry,
             grantHolidayAttendance = grantHoliday,
+            grantCancelledDayAttendance = grantCancelled,
         )
     }
 
@@ -201,17 +225,72 @@ data class AttendEaseUiState(
             filterTimetableId = effectiveFilterId,
             referenceDate = referenceDate,
         )
+        val cancelledRecords = store.records.filter { rec ->
+            rec.status == AttendanceStatus.CANCELLED &&
+                (effectiveFilterId.isNullOrEmpty() || rec.timetableId == effectiveFilterId || rec.timetableId.isEmpty())
+        }
+        val scopedTimetables = if (effectiveFilterId != null) {
+            allTimetables.filter { it.id == effectiveFilterId }
+        } else {
+            allTimetables
+        }
         val heatmapGrid = AttendanceCalculator.buildHeatmapGrid(
             records = effectiveRecords,
             usePointsSystem = settings.usePointsSystem,
             weekCount = 20,
             referenceDate = referenceDate,
+            settings = settings,
+            holidays = store.holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = scopedTimetables,
         )
         return DashboardViewState(
             selectedFilterId = resolvedSelectedId,
             stats = stats,
             effectiveHeatmapRecords = effectiveRecords,
+            cancelledHeatmapRecords = cancelledRecords,
             heatmapGrid = heatmapGrid,
+        )
+    }
+
+    fun yearHeatmapGridFor(
+        year: Int,
+        requestedFilterId: String? = null,
+        referenceDate: LocalDate = LocalDate.now(),
+    ): HeatmapGrid {
+        val allTimetables = store.timetables
+        val resolvedSelectedId = when {
+            requestedFilterId == FILTER_ALL_TIMETABLES && allTimetables.size > 1 -> FILTER_ALL_TIMETABLES
+            requestedFilterId != null && allTimetables.any { it.id == requestedFilterId } -> requestedFilterId
+            else -> activeTimetable?.id ?: allTimetables.firstOrNull()?.id ?: FILTER_ALL_TIMETABLES
+        }
+        val effectiveFilterId = if (resolvedSelectedId == FILTER_ALL_TIMETABLES) null else resolvedSelectedId
+        val scopedTimetables = if (effectiveFilterId != null) {
+            allTimetables.filter { it.id == effectiveFilterId }
+        } else {
+            allTimetables
+        }
+        val effectiveRecords = AttendanceCalculator.getEffectiveConductedRecords(
+            records = store.records,
+            settings = settings,
+            holidays = store.holidays,
+            timetables = allTimetables,
+            filterTimetableId = effectiveFilterId,
+            referenceDate = referenceDate,
+        )
+        val cancelledRecords = store.records.filter { rec ->
+            rec.status == AttendanceStatus.CANCELLED &&
+                (effectiveFilterId.isNullOrEmpty() || rec.timetableId == effectiveFilterId || rec.timetableId.isEmpty())
+        }
+        return AttendanceCalculator.buildYearHeatmapGrid(
+            year = year,
+            records = effectiveRecords,
+            usePointsSystem = settings.usePointsSystem,
+            referenceDate = referenceDate,
+            settings = settings,
+            holidays = store.holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = scopedTimetables,
         )
     }
 
@@ -234,7 +313,7 @@ data class AttendEaseUiState(
         }
         return store.records
             .asSequence()
-            .filter { it.isConducted }
+            .filter { it.isLogged }
             .filter { subjectFilter.isNullOrEmpty() || subjectFilter == FILTER_ALL_SUBJECTS || it.subject == subjectFilter }
             .filter { effectiveStatusFilter == null || effectiveStatusForDisplay(it) == effectiveStatusFilter }
             .sortedWith(compareByDescending<AttendanceRecord> { it.date }.thenByDescending { it.updatedAt })
@@ -623,8 +702,8 @@ class AttendEaseViewModel(
         status: AttendanceStatus,
         points: Double? = null,
         lateWeight: Double? = null,
-        absenceReason: AbsenceReason? = null,
         note: String? = null,
+        grantAttendanceOverride: Boolean? = null,
     ) {
         viewModelScope.launch {
             attendanceRepository.setAttendance(
@@ -634,8 +713,22 @@ class AttendEaseViewModel(
                 status = status,
                 points = points,
                 lateWeight = lateWeight,
-                absenceReason = absenceReason,
                 note = note,
+                grantAttendanceOverride = grantAttendanceOverride,
+            )
+        }
+    }
+
+    fun setCancelledClassGrantOverride(
+        date: LocalDate,
+        classSessionId: String,
+        granted: Boolean,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.setCancelledClassGrantOverride(
+                date = date,
+                classSessionId = classSessionId,
+                granted = granted,
             )
         }
     }
@@ -649,6 +742,43 @@ class AttendEaseViewModel(
     fun deleteAttendanceRecord(recordId: String) {
         viewModelScope.launch {
             attendanceRepository.deleteRecord(recordId)
+        }
+    }
+
+    fun markDayCancelled(
+        timetableId: String,
+        sessions: List<ClassSession>,
+        date: LocalDate,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.markDayCancelled(
+                timetableId = timetableId,
+                sessions = sessions,
+                date = date,
+                defaultLateWeight = settings.value.lateWeight,
+            )
+        }
+    }
+
+    fun unmarkDayCancelled(
+        sessions: List<ClassSession>,
+        date: LocalDate,
+    ) {
+        val dateStr = HolidayPolicy.formatDate(date)
+        viewModelScope.launch {
+            attendanceRepository.unmarkDayCancelled(
+                sessions = sessions,
+                date = date,
+            )
+            settingsRepository.setCancelledDayOverride(dateStr, null)
+        }
+    }
+
+    fun toggleCancelledDayGrantOverride(date: LocalDate, grant: Boolean) {
+        val dateStr = HolidayPolicy.formatDate(date)
+        viewModelScope.launch {
+            settingsRepository.setCancelledDayOverride(dateStr, grant)
+            attendanceRepository.clearCancelledClassOverridesForDate(date)
         }
     }
 
@@ -718,6 +848,10 @@ class AttendEaseViewModel(
         viewModelScope.launch { settingsRepository.setHideNavBarLabels(hide) }
     }
 
+    fun setAutoHideNavBar(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoHideNavBar(enabled) }
+    }
+
     fun setUsePointsSystem(usePoints: Boolean) {
         viewModelScope.launch { settingsRepository.setUsePointsSystem(usePoints) }
     }
@@ -748,6 +882,10 @@ class AttendEaseViewModel(
 
     fun setGrantAttendanceOnHolidays(grant: Boolean) {
         viewModelScope.launch { settingsRepository.setGrantAttendanceOnHolidays(grant) }
+    }
+
+    fun setGrantAttendanceOnCancelledDays(grant: Boolean) {
+        viewModelScope.launch { settingsRepository.setGrantAttendanceOnCancelledDays(grant) }
     }
 
     fun setClassReminder(enabled: Boolean, leadMinutes: Int) {

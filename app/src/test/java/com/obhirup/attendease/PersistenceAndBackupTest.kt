@@ -6,7 +6,6 @@ import com.obhirup.attendease.data.AttendanceRepository
 import com.obhirup.attendease.data.BackupData
 import com.obhirup.attendease.data.BackupSerializer
 import com.obhirup.attendease.data.SettingsRepository
-import com.obhirup.attendease.data.model.AbsenceReason
 import com.obhirup.attendease.data.model.AccentColor
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
@@ -151,9 +150,9 @@ class PersistenceAndBackupTest {
         assertEquals(2, parsed.attendanceRecords.size)
         assertEquals(AttendanceStatus.LATE, parsed.attendanceRecords[0].status)
         assertEquals(0.75, parsed.attendanceRecords[0].lateWeight, 1e-6)
-        assertNull(parsed.attendanceRecords[0].absenceReason)
+        assertEquals("Traffic", parsed.attendanceRecords[0].note)
         assertEquals(AttendanceStatus.ABSENT, parsed.attendanceRecords[1].status)
-        assertEquals(AbsenceReason.OFFICIAL_DUTY, parsed.attendanceRecords[1].absenceReason)
+        assertEquals("Algorithms", parsed.attendanceRecords[1].subject)
 
         assertEquals(true, parsed.holidays[0].grantAttendance)
         assertNull(parsed.holidays[1].grantAttendance)
@@ -224,7 +223,6 @@ class PersistenceAndBackupTest {
                     status = AttendanceStatus.ABSENT,
                     points = 3.0,
                     lateWeight = 0.25,
-                    absenceReason = AbsenceReason.MEDICAL,
                     note = "Fever",
                     updatedAt = "2026-02-04T15:10:00",
                 ),
@@ -275,6 +273,105 @@ class PersistenceAndBackupTest {
         val encoded = BackupSerializer.exportBackupJson(original)
         val decoded = BackupSerializer.parseBackupJson(encoded)
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun `legacy backups with absenceReason values deserialize cleanly without error`() {
+        val legacyJson = """
+            {
+              "version": "1.1.0",
+              "exportedAt": "2026-11-28 08:15:00",
+              "attendanceRecords": [
+                {
+                  "id": "rec_med",
+                  "timetableId": "tt_1",
+                  "classSessionId": "cs_1",
+                  "date": "2026-11-20",
+                  "subject": "Networks",
+                  "status": "absent",
+                  "points": 1.0,
+                  "lateWeight": 0.5,
+                  "absenceReason": "medical",
+                  "note": "Clinic"
+                },
+                {
+                  "id": "rec_duty",
+                  "timetableId": "tt_1",
+                  "classSessionId": "cs_2",
+                  "date": "2026-11-21",
+                  "subject": "Compilers",
+                  "status": "absent",
+                  "absenceReason": "officialDuty"
+                },
+                {
+                  "id": "rec_personal",
+                  "timetableId": "tt_1",
+                  "classSessionId": "cs_3",
+                  "date": "2026-11-22",
+                  "subject": "OS",
+                  "status": "absent",
+                  "absenceReason": "personal"
+                },
+                {
+                  "id": "rec_other",
+                  "timetableId": "tt_1",
+                  "classSessionId": "cs_4",
+                  "date": "2026-11-23",
+                  "subject": "AI",
+                  "status": "absent",
+                  "absenceReason": "other"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BackupSerializer.parseBackupJson(legacyJson)
+        assertEquals(4, parsed.attendanceRecords.size)
+        assertTrue(parsed.attendanceRecords.all { it.status == AttendanceStatus.ABSENT })
+        assertEquals("Clinic", parsed.attendanceRecords[0].note)
+    }
+
+    @Test
+    fun `cancelled status serializes with cancelled wireName and round-trips cleanly`() {
+        val backup = BackupData(
+            version = "1.1.0",
+            exportedAt = "2026-12-01 12:00:00",
+            attendanceRecords = listOf(
+                AttendanceRecord(
+                    id = "rec_cancel_1",
+                    timetableId = "tt_1",
+                    classSessionId = "cs_1",
+                    date = "2026-12-01",
+                    subject = "Algorithms",
+                    status = AttendanceStatus.CANCELLED,
+                    points = 2.0,
+                    lateWeight = 0.5,
+                    note = "Snow day",
+                    updatedAt = "2026-12-01T08:00:00",
+                ),
+            ),
+        )
+
+        val encoded = BackupSerializer.exportBackupJson(backup)
+        assertTrue(encoded.contains("\"status\": \"cancelled\""))
+        val decoded = BackupSerializer.parseBackupJson(encoded)
+        assertEquals(backup, decoded)
+        assertEquals(AttendanceStatus.CANCELLED, decoded.attendanceRecords.single().status)
+
+        val uppercasePayload = """
+            {
+              "attendanceRecords": [
+                {
+                  "id": "rec_upper",
+                  "date": "2026-12-01",
+                  "subject": "OS",
+                  "status": "CANCELLED"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedUpper = BackupSerializer.parseBackupJson(uppercasePayload)
+        assertEquals(AttendanceStatus.CANCELLED, parsedUpper.attendanceRecords.single().status)
     }
 
     @Test
@@ -397,5 +494,132 @@ class PersistenceAndBackupTest {
             assertEquals(alias, AppIconManager.aliasForKey(key))
         }
         assertEquals(expected.keys, AccentColor.entries.map { it.wireName }.toSet())
+    }
+
+    @Test
+    fun `Phase 4 settings serialize, persist via DataStore, and default safely for legacy JSON`() = runTest {
+        // Default values
+        val defaults = AppSettings()
+        assertFalse(defaults.grantAttendanceOnCancelledDays)
+        assertTrue(defaults.cancelledDayOverrides.isEmpty())
+        assertFalse(defaults.autoHideNavBar)
+
+        // Backup JSON round-trip
+        val configured = AppSettings(
+            grantAttendanceOnCancelledDays = true,
+            cancelledDayOverrides = mapOf("2026-11-09" to false, "2026-11-10" to true),
+            autoHideNavBar = true,
+        )
+        val backup = BackupData(
+            version = "1.2.0",
+            exportedAt = "2026-12-01 15:00:00",
+            settings = configured,
+        )
+        val encoded = BackupSerializer.exportBackupJson(backup)
+        val decoded = BackupSerializer.parseBackupJson(encoded)
+        assertEquals(configured, decoded.settings)
+        assertTrue(decoded.settings.grantAttendanceOnCancelledDays)
+        assertEquals(mapOf("2026-11-09" to false, "2026-11-10" to true), decoded.settings.cancelledDayOverrides)
+        assertTrue(decoded.settings.autoHideNavBar)
+
+        // Legacy backup omitting Phase 4 fields defaults to false / emptyMap()
+        val legacyJson = """
+            {
+              "version": "1.0.0",
+              "exportedAt": "2026-10-01 09:00:00",
+              "settings": {
+                "themeOption": "dark",
+                "usePointsSystem": true
+              }
+            }
+        """.trimIndent()
+        val legacyDecoded = BackupSerializer.parseBackupJson(legacyJson)
+        assertFalse(legacyDecoded.settings.grantAttendanceOnCancelledDays)
+        assertTrue(legacyDecoded.settings.cancelledDayOverrides.isEmpty())
+        assertFalse(legacyDecoded.settings.autoHideNavBar)
+
+        // DataStore persistence
+        val dsFile = File(tempFolder.newFolder("ds_phase4"), "settings.preferences_pb")
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { dsFile },
+        )
+        val repo = SettingsRepository(dataStore)
+        repo.setGrantAttendanceOnCancelledDays(true)
+        repo.setCancelledDayOverride("2026-11-09", false)
+        repo.setCancelledDayOverride("2026-11-10", true)
+        repo.setAutoHideNavBar(true)
+
+        val persisted = repo.getCurrentSettings()
+        assertTrue(persisted.grantAttendanceOnCancelledDays)
+        assertEquals(mapOf("2026-11-09" to false, "2026-11-10" to true), persisted.cancelledDayOverrides)
+        assertTrue(persisted.autoHideNavBar)
+
+        // Clearing single override leaves remaining override intact
+        repo.setCancelledDayOverride("2026-11-09", null)
+        val afterClear = repo.getCurrentSettings()
+        assertEquals(mapOf("2026-11-10" to true), afterClear.cancelledDayOverrides)
+    }
+
+    @Test
+    fun `AttendanceRecord grantAttendanceOverride serializes cleanly and defaults to null on legacy backups`() {
+        val records = listOf(
+            AttendanceRecord(
+                id = "rec_ov_true",
+                timetableId = "tt_1",
+                classSessionId = "cs_1",
+                date = "2026-12-01",
+                subject = "Math",
+                status = AttendanceStatus.CANCELLED,
+                grantAttendanceOverride = true,
+            ),
+            AttendanceRecord(
+                id = "rec_ov_false",
+                timetableId = "tt_1",
+                classSessionId = "cs_2",
+                date = "2026-12-01",
+                subject = "OS",
+                status = AttendanceStatus.CANCELLED,
+                grantAttendanceOverride = false,
+            ),
+            AttendanceRecord(
+                id = "rec_ov_null",
+                timetableId = "tt_1",
+                classSessionId = "cs_3",
+                date = "2026-12-01",
+                subject = "Lab",
+                status = AttendanceStatus.CANCELLED,
+                grantAttendanceOverride = null,
+            ),
+        )
+        val backup = BackupData(
+            version = "1.2.0",
+            exportedAt = "2026-12-01 16:00:00",
+            attendanceRecords = records,
+        )
+        val encoded = BackupSerializer.exportBackupJson(backup)
+        val decoded = BackupSerializer.parseBackupJson(encoded)
+        assertEquals(records, decoded.attendanceRecords)
+        assertEquals(true, decoded.attendanceRecords[0].grantAttendanceOverride)
+        assertEquals(false, decoded.attendanceRecords[1].grantAttendanceOverride)
+        assertNull(decoded.attendanceRecords[2].grantAttendanceOverride)
+
+        val legacyRecordJson = """
+            {
+              "version": "1.0.0",
+              "exportedAt": "2026-10-01 09:00:00",
+              "attendanceRecords": [
+                {
+                  "id": "rec_legacy",
+                  "date": "2026-10-01",
+                  "subject": "Physics",
+                  "status": "cancelled"
+                }
+              ]
+            }
+        """.trimIndent()
+        val legacyParsed = BackupSerializer.parseBackupJson(legacyRecordJson)
+        assertEquals(AttendanceStatus.CANCELLED, legacyParsed.attendanceRecords.single().status)
+        assertNull(legacyParsed.attendanceRecords.single().grantAttendanceOverride)
     }
 }

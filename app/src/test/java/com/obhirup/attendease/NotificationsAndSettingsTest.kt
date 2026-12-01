@@ -392,4 +392,103 @@ class NotificationsAndSettingsTest {
         assertNotEquals(0, vm.uiState.value.store.timetables.size)
         assertEquals("Autumn Semester", vm.uiState.value.activeTimetable?.name)
     }
+
+    @Test
+    fun `cancelled classes and days are excluded from reminders and live-resynced on toggle`() =
+        runTest(testDispatcher) {
+            val zone = ZoneId.of("UTC")
+            val now = ZonedDateTime.of(LocalDate.of(2026, 3, 2), LocalTime.of(8, 0), zone)
+
+            val mon1 = ClassSession(
+                id = "mon_1",
+                subject = "Algorithms",
+                dayOfWeek = 1,
+                startHour = 10,
+                startMinute = 0,
+                endHour = 11,
+                endMinute = 0,
+            )
+            val mon2 = ClassSession(
+                id = "mon_2",
+                subject = "OS",
+                dayOfWeek = 1,
+                startHour = 14,
+                startMinute = 0,
+                endHour = 15,
+                endMinute = 0,
+            )
+            val tt = Timetable(id = "tt_c", name = "Sem 6", sessions = listOf(mon1, mon2))
+            val settings = AppSettings(
+                enableClassReminder = true,
+                classReminderLeadMinutes = 15,
+                enableMissedClassReminder = true,
+                missedReminderMinutesAfter = 10,
+                grantAttendanceOnCancelledDays = true,
+                cancelledDayOverrides = mapOf("2026-03-02" to true),
+            )
+
+            val cancelledMon1 = AttendanceRecord(
+                id = "rec_c1",
+                timetableId = tt.id,
+                classSessionId = mon1.id,
+                date = "2026-03-02",
+                subject = "Algorithms",
+                status = AttendanceStatus.CANCELLED,
+                grantAttendanceOverride = true,
+            )
+
+            val triggers = NotificationScheduler.computeScheduledTriggers(
+                activeTimetable = tt,
+                records = listOf(cancelledMon1),
+                settings = settings,
+                holidays = emptyList(),
+                horizonDays = 1,
+                now = now,
+            )
+
+            // Only mon_2 should have CLASS_START and MISSED_MARK triggers; mon_1 is CANCELLED
+            assertEquals(2, triggers.size)
+            assertTrue(triggers.all { it.sessionId == mon2.id })
+            assertTrue(NotificationScheduler.isOccurrenceCancelled(listOf(cancelledMon1), mon1.id, "2026-03-02"))
+            assertFalse(NotificationScheduler.isOccurrenceCancelled(listOf(cancelledMon1), mon2.id, "2026-03-02"))
+
+            // Full-day cancellation with grantAttendanceOnCancelledDays + per-day override still produces 0 reminders
+            val cancelledMon2 = cancelledMon1.copy(
+                id = "rec_c2",
+                classSessionId = mon2.id,
+                subject = "OS",
+            )
+            val fullDayTriggers = NotificationScheduler.computeScheduledTriggers(
+                activeTimetable = tt,
+                records = listOf(cancelledMon1, cancelledMon2),
+                settings = settings,
+                holidays = emptyList(),
+                horizonDays = 1,
+                now = now,
+            )
+            assertTrue(fullDayTriggers.isEmpty())
+
+            // Live ViewModel sync: markDayCancelled and unmarkDayCancelled re-trigger reminder sync
+            val syncRecordCounts = mutableListOf<Int>()
+            val vm = createViewModel(
+                scope = backgroundScope,
+                onSyncReminders = { _, recs, _, _ ->
+                    syncRecordCounts.add(recs.count { it.status == AttendanceStatus.CANCELLED })
+                },
+            )
+            vm.createTimetable("Sem 6")
+            vm.addClassSession(mon1)
+            vm.addClassSession(mon2)
+            advanceUntilIdle()
+
+            val day = LocalDate.of(2026, 3, 2)
+            val daySessions = vm.uiState.value.dailyStateFor(day).sessions
+            vm.markDayCancelled(vm.uiState.value.activeTimetable!!.id, daySessions, day)
+            advanceUntilIdle()
+            assertEquals(2, syncRecordCounts.last())
+
+            vm.unmarkDayCancelled(daySessions, day)
+            advanceUntilIdle()
+            assertEquals(0, syncRecordCounts.last())
+        }
 }

@@ -18,8 +18,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,10 +61,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -84,7 +84,6 @@ import kotlinx.coroutines.launch
 
 private val LeadMinutePresets = listOf(0, 5, 30)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotificationsSettingsScreen(
     uiState: AttendEaseUiState,
@@ -180,7 +179,7 @@ fun NotificationsSettingsScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             GradientAppBar(
-                title = "Notifications & Reminders",
+                title = "Reminders",
                 onNavigateBack = onBack,
                 collapseState = collapseBehavior.state,
             )
@@ -347,7 +346,8 @@ fun NotificationsSettingsScreen(
             ) {
                 NotificationSwitchRow(
                     title = "Class Start Reminders",
-                    subtitle = "Notify before timetable class start time",
+                    subtitle = null,
+                    titleMaxLines = 1,
                     checked = settings.enableClassReminder,
                     onCheckedChange = { enabled ->
                         onSetClassReminder(enabled, settings.classReminderLeadMinutes)
@@ -394,52 +394,43 @@ fun NotificationsSettingsScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        LeadMinutePresets.forEach { minutes ->
-                            val isSelected = settings.classReminderLeadMinutes == minutes
-                            val label = if (minutes == 0) "At start" else "${minutes}m early"
-                            Surface(
-                                onClick = { onSetClassReminder(true, minutes) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) palette.accent else palette.surface,
-                                border = BorderStroke(1.dp, if (isSelected) palette.accent else palette.border),
-                                shadowElevation = 0.dp,
-                                tonalElevation = 0.dp,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    ),
-                                    color = if (isSelected) palette.onAccent else palette.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                )
-                            }
+                    val isCustomSelected = settings.classReminderLeadMinutes !in LeadMinutePresets
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ReminderOptionPill(
+                                label = "At start",
+                                selected = settings.classReminderLeadMinutes == 0,
+                                onClick = { onSetClassReminder(true, 0) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ReminderOptionPill(
+                                label = "5m early",
+                                selected = settings.classReminderLeadMinutes == 5,
+                                onClick = { onSetClassReminder(true, 5) },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = { showCustomMinutesDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.border),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Custom minutes",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                            color = palette.textPrimary,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ReminderOptionPill(
+                                label = "30m early",
+                                selected = settings.classReminderLeadMinutes == 30,
+                                onClick = { onSetClassReminder(true, 30) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ReminderOptionPill(
+                                label = "Custom",
+                                icon = Icons.Rounded.Tune,
+                                selected = isCustomSelected,
+                                onClick = { showCustomMinutesDialog = true },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
@@ -465,8 +456,9 @@ fun NotificationsSettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 NotificationSwitchRow(
-                    title = "Pause Reminders on Holidays & Breaks",
-                    subtitle = "Automatically silences class reminders on weekly off days and public breaks",
+                    title = "Pause on Holidays & Breaks",
+                    subtitle = null,
+                    titleMaxLines = 1,
                     checked = settings.pauseRemindersOnHolidays,
                     onCheckedChange = onSetPauseRemindersOnHolidays,
                 )
@@ -487,11 +479,60 @@ fun NotificationsSettingsScreen(
 }
 
 @Composable
+private fun ReminderOptionPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val palette = LocalAppPalette.current
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(38.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) palette.accent else palette.surface,
+        border = BorderStroke(1.dp, if (selected) palette.accent else palette.border),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) palette.onAccent else palette.accent,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (selected) palette.onAccent else palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
 private fun NotificationSwitchRow(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    titleMaxLines: Int = Int.MAX_VALUE,
 ) {
     val palette = LocalAppPalette.current
     Row(
@@ -509,13 +550,17 @@ private fun NotificationSwitchRow(
                     fontWeight = FontWeight.Bold,
                 ),
                 color = palette.textPrimary,
+                maxLines = titleMaxLines,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                color = palette.textMuted,
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = palette.textMuted,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(

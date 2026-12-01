@@ -1,5 +1,13 @@
 package com.obhirup.attendease.ui.screens.settings.submenus
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,10 +52,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +68,7 @@ import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppDatePickerDialog
 import com.obhirup.attendease.ui.components.AppDialog
+import com.obhirup.attendease.ui.components.AppTransitions
 import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.components.rememberCollapsingHeaderBehavior
 import com.obhirup.attendease.ui.state.AttendEaseUiState
@@ -85,6 +97,7 @@ fun HolidaysSettingsScreen(
         uiState.store.holidays.sortedBy { it.date }
     }
     var showAddHolidayDialog by remember { mutableStateOf(false) }
+    var holidaysExpanded by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val collapseBehavior = rememberCollapsingHeaderBehavior(
         canScrollVertically = { scrollState.maxValue > 0 },
@@ -97,7 +110,7 @@ fun HolidaysSettingsScreen(
             .nestedScroll(collapseBehavior.nestedScrollConnection),
     ) {
         GradientAppBar(
-            title = "Weekly Holidays",
+            title = "Holidays",
             onNavigateBack = onBack,
             collapseState = collapseBehavior.state,
         )
@@ -121,13 +134,7 @@ fun HolidaysSettingsScreen(
                     ),
                     color = palette.textPrimary,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Select which days count as recurring weekly holidays. You can unmark Sunday or mark any other days (Saturday, Friday, etc.).",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = palette.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -160,38 +167,22 @@ fun HolidaysSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp),
             ) {
-                Text(
-                    text = "Holiday Attendance Behavior",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = palette.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onToggleGrantOnHolidays(!settings.grantAttendanceOnHolidays) }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Grant Attendance on Holidays",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Automatically count timetable classes on holidays as Present instead of excluding them",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = palette.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = "Grant Attendance on Holidays",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Switch(
                         checked = settings.grantAttendanceOnHolidays,
@@ -199,135 +190,187 @@ fun HolidaysSettingsScreen(
                         colors = appSwitchColors(palette),
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "When disabled (default), holidays are excluded from attendance so unmarked classes never count as missed. You can also override individual holidays on the Daily Attendance screen.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                    color = palette.textMuted,
-                )
             }
 
             AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp),
             ) {
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (holidaysExpanded) 180f else 0f,
+                    animationSpec = AppTransitions.tweenSpec(disableAnimations = palette.disableAnimations),
+                    label = "HolidaysExpandChevron",
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { holidaysExpanded = !holidaysExpanded }
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Custom & Public Holidays",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${sortedHolidays.size} planned break(s) on record",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = palette.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = "Custom & Public Holidays",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(
-                        onClick = { showAddHolidayDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.accent),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = palette.surfaceSubtle,
+                        border = BorderStroke(1.dp, palette.border),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Add",
-                            color = palette.accent,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 12.5.sp,
+                            text = sortedHolidays.size.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (holidaysExpanded) "Collapse holidays" else "Expand holidays",
+                        tint = palette.textSecondary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
                 }
 
-                if (sortedHolidays.isEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "No custom or public holidays added.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = palette.textMuted,
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { showAddHolidayDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.accent),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp),
                     )
-                } else {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = palette.border)
-                    val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
-                    sortedHolidays.forEachIndexed { idx, holiday ->
-                        val parsed = HolidayPolicy.parseLocalDate(holiday.date)
-                        val displayDate = parsed?.format(dateFmt) ?: holiday.date
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = holiday.title,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Add Holiday",
+                        color = palette.accent,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = holidaysExpanded,
+                    enter = if (palette.disableAnimations) {
+                        EnterTransition.None
+                    } else {
+                        expandVertically(
+                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                        ) + fadeIn(
+                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                        )
+                    },
+                    exit = if (palette.disableAnimations) {
+                        ExitTransition.None
+                    } else {
+                        shrinkVertically(
+                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                        ) + fadeOut(
+                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                        )
+                    },
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (sortedHolidays.isEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "No custom or public holidays added.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = palette.textMuted,
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            HorizontalDivider(color = palette.border)
+                            val dateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
+                            sortedHolidays.forEachIndexed { idx, holiday ->
+                                val parsed = HolidayPolicy.parseLocalDate(holiday.date)
+                                val displayDate = parsed?.format(dateFmt) ?: holiday.date
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(
-                                        text = displayDate,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                        color = palette.textSecondary,
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(palette.holiday.copy(alpha = 0.14f))
-                                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                                    ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (holiday.isPublic && !holiday.isCustom) "Public" else "Custom",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
+                                            text = holiday.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             ),
-                                            color = palette.holiday,
+                                            color = palette.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = displayDate,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                                color = palette.textSecondary,
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(palette.holiday.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                            ) {
+                                                Text(
+                                                    text = if (holiday.isPublic && !holiday.isCustom) "Public" else "Custom",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    ),
+                                                    color = palette.holiday,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (parsed != null) {
+                                        IconButton(onClick = { onRemoveHoliday(parsed) }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Remove holiday",
+                                                tint = palette.alert,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            if (parsed != null) {
-                                IconButton(onClick = { onRemoveHoliday(parsed) }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Remove holiday",
-                                        tint = palette.alert,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                if (idx < sortedHolidays.lastIndex) {
+                                    HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
                                 }
                             }
-                        }
-                        if (idx < sortedHolidays.lastIndex) {
-                            HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
                         }
                     }
                 }

@@ -36,13 +36,11 @@ fun PersonalizationSettingsScreen(
         SettingsMenuItem(
             icon = Icons.Outlined.Palette,
             title = "Appearance & Theme",
-            subtitle = "Theme mode (System, Light, Dark, AMOLED) and accent color palette",
             onClick = onOpenAppearance,
         ),
         SettingsMenuItem(
             icon = Icons.Rounded.Apps,
             title = "App Icon & Navigation",
-            subtitle = "Launcher icon color and bottom navigation bar labels",
             onClick = onOpenAppIconNavigation,
         ),
     )

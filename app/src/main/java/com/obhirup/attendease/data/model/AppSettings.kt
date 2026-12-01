@@ -41,7 +41,10 @@ data class AppSettings(
     val pauseRemindersOnHolidays: Boolean = true,
     val grantAttendanceOnHolidays: Boolean = false,
     val holidayAttendanceOverrides: Map<String, Boolean> = emptyMap(), // YYYY-MM-DD -> grant
+    val grantAttendanceOnCancelledDays: Boolean = false,
+    val cancelledDayOverrides: Map<String, Boolean> = emptyMap(), // YYYY-MM-DD -> grant
     val hideNavBarLabels: Boolean = false,
+    val autoHideNavBar: Boolean = false,
     val usePointsSystem: Boolean = true,
     val showAttendanceHeatmap: Boolean = true,
     val disableAnimations: Boolean = false,
@@ -94,7 +97,15 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
                     value.holidayAttendanceOverrides.forEach { (k, v) -> put(k, v) }
                 },
             )
+            put("grantAttendanceOnCancelledDays", value.grantAttendanceOnCancelledDays)
+            put(
+                "cancelledDayOverrides",
+                buildJsonObject {
+                    value.cancelledDayOverrides.forEach { (k, v) -> put(k, v) }
+                },
+            )
             put("hideNavBarLabels", value.hideNavBarLabels)
+            put("autoHideNavBar", value.autoHideNavBar)
             put("usePointsSystem", value.usePointsSystem)
             put("showAttendanceHeatmap", value.showAttendanceHeatmap)
             put("amoledMode", value.amoledMode)
@@ -138,6 +149,15 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
             }
         }
 
+        val cancelledOverrides = mutableMapOf<String, Boolean>()
+        val rawCancelledOverrides = obj["cancelledDayOverrides"] as? JsonObject
+        rawCancelledOverrides?.forEach { (k, v) ->
+            val boolVal = (v as? JsonPrimitive)?.booleanOrNull
+            if (boolVal != null) {
+                cancelledOverrides[k] = boolVal
+            }
+        }
+
         val legacyFocusMode = obj.boolOrNull("focusMode") ?: false
         val legacyPerformanceMode = obj.boolOrNull("performanceMode") ?: false
         val disableAnimations = obj.boolOrNull("disableAnimations")
@@ -169,7 +189,10 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
             pauseRemindersOnHolidays = obj.boolOrNull("pauseRemindersOnHolidays") ?: true,
             grantAttendanceOnHolidays = obj.boolOrNull("grantAttendanceOnHolidays") ?: false,
             holidayAttendanceOverrides = overrides,
+            grantAttendanceOnCancelledDays = obj.boolOrNull("grantAttendanceOnCancelledDays") ?: false,
+            cancelledDayOverrides = cancelledOverrides,
             hideNavBarLabels = obj.boolOrNull("hideNavBarLabels") ?: false,
+            autoHideNavBar = obj.boolOrNull("autoHideNavBar") ?: false,
             usePointsSystem = obj.boolOrNull("usePointsSystem") ?: true,
             showAttendanceHeatmap = obj.boolOrNull("showAttendanceHeatmap") ?: true,
             disableAnimations = disableAnimations,

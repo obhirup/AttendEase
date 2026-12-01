@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.ui.components.AppCard
@@ -74,7 +76,6 @@ fun FocusSettingsScreen(
             FocusToggleCard(
                 icon = Icons.Rounded.MotionPhotosOff,
                 title = "Disable Animations",
-                subtitle = "Turns off all transitions, springs, and motion effects",
                 checked = settings.disableAnimations,
                 onCheckedChange = onToggleDisableAnimations,
             )
@@ -84,7 +85,6 @@ fun FocusSettingsScreen(
             FocusToggleCard(
                 icon = Icons.Rounded.BlurOff,
                 title = "Disable Translucency",
-                subtitle = "Disables glass, blur, and translucent surfaces for maximum performance",
                 checked = settings.disableTranslucency,
                 onCheckedChange = onToggleDisableTranslucency,
             )
@@ -94,7 +94,6 @@ fun FocusSettingsScreen(
             FocusToggleCard(
                 icon = Icons.Rounded.FilterBAndW,
                 title = "Monochrome Mode",
-                subtitle = "Switches the entire app to distraction-free grayscale",
                 checked = settings.monochromeMode,
                 onCheckedChange = onToggleMonochromeMode,
             )
@@ -106,7 +105,6 @@ fun FocusSettingsScreen(
 private fun FocusToggleCard(
     icon: ImageVector,
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -118,6 +116,7 @@ private fun FocusToggleCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .clickable { onCheckedChange(!checked) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -128,22 +127,17 @@ private fun FocusToggleCard(
                 modifier = Modifier.size(22.dp),
             )
             Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = palette.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = palette.textSecondary,
-                )
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Switch(
                 checked = checked,

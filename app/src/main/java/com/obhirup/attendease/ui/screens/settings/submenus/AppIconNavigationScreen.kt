@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -74,6 +75,7 @@ fun AppIconNavigationScreen(
     onBack: () -> Unit,
     onSelectAppIconColor: (AccentColor) -> Unit,
     onToggleHideNavBarLabels: (Boolean) -> Unit,
+    onToggleAutoHideNavBar: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -118,13 +120,7 @@ fun AppIconNavigationScreen(
                     ),
                     color = palette.textPrimary,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Customize your home screen launcher icon in Material 3 Expressive style",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = palette.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 val rows = AccentColor.entries.chunked(3)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -236,42 +232,54 @@ fun AppIconNavigationScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp),
             ) {
-                Text(
-                    text = "Navigation Bar",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = palette.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onToggleHideNavBarLabels(!settings.hideNavBarLabels) }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hide Navigation Bar Labels",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Show icons only in the bottom navigation bar",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = palette.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = "Hide Navigation Bar Labels",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Switch(
                         checked = settings.hideNavBarLabels,
                         onCheckedChange = onToggleHideNavBarLabels,
+                        colors = appSwitchColors(palette),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = palette.border)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleAutoHideNavBar(!settings.autoHideNavBar) }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Auto-Hide Navigation Bar",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = settings.autoHideNavBar,
+                        onCheckedChange = onToggleAutoHideNavBar,
                         colors = appSwitchColors(palette),
                     )
                 }

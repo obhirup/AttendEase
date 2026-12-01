@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,8 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Class
+import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.HighlightOff
-import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -109,13 +108,14 @@ fun CombinedDashboardScreen(
         onReportVerticalOverflow(canScroll)
     }
 
-    val ringSubtitle = if (usePoints) {
-        val attStr = String.format(Locale.US, "%.1f", stats.totalAttendedPoints)
-        val condStr = String.format(Locale.US, "%.0f", stats.totalConductedPoints)
-        "$attStr / $condStr pts"
+    val ringCountText = if (usePoints) {
+        val attStr = formatWholeOrOneDecimal(stats.totalAttendedPoints)
+        val condStr = formatWholeOrOneDecimal(stats.totalConductedPoints)
+        "$attStr / $condStr"
     } else {
-        "${formatWholeOrOneDecimal(stats.totalAttendedPoints)} / ${stats.totalConductedClasses} classes"
+        "${formatWholeOrOneDecimal(stats.totalAttendedPoints)} / ${stats.effectiveTotalClasses}"
     }
+    val ringUnitText = if (usePoints) "pts" else "classes"
 
     val selectedDropdownLabel = when {
         dashboard.selectedFilterId == AttendEaseUiState.FILTER_ALL_TIMETABLES -> "All Timetables (Combined)"
@@ -257,84 +257,79 @@ fun CombinedDashboardScreen(
                         AttendanceProgressRing(
                             percentage = stats.overallPercentage,
                             minimumRequired = settings.minAttendancePercent,
-                            size = 108.dp,
+                            size = 114.dp,
                             strokeWidth = 9.5.dp,
-                            subtitle = ringSubtitle,
+                            subtitle = ringCountText,
+                            subtitleUnit = ringUnitText,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                            val tileWidth = ((maxWidth - 8.dp) / 2f).coerceAtLeast(0.dp)
-                            Column(
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "Overall Attendance",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = palette.textPrimary,
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                CompactStatTile(
+                                    label = "Conducted",
+                                    value = stats.totalConductedClasses.toString(),
+                                    icon = Icons.Outlined.Class,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactStatTile(
+                                    label = "Present",
+                                    value = stats.totalPresent.toString(),
+                                    icon = Icons.Outlined.CheckCircle,
+                                    color = palette.present,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CompactStatTile(
+                                    label = "Absent",
+                                    value = stats.totalAbsent.toString(),
+                                    icon = Icons.Outlined.HighlightOff,
+                                    color = palette.absent,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactStatTile(
+                                    label = "Cancelled",
+                                    value = stats.totalCancelled.toString(),
+                                    icon = Icons.Outlined.EventBusy,
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (usePoints && stats.totalLate > 0) {
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Overall Attendance",
+                                    text = "Includes ${stats.totalLate} late",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     ),
-                                    color = palette.textPrimary,
+                                    color = palette.late,
                                 )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    CompactStatTile(
-                                        label = "Conducted",
-                                        value = stats.totalConductedClasses.toString(),
-                                        icon = Icons.Outlined.Class,
-                                        color = palette.textPrimary,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    CompactStatTile(
-                                        label = "Present",
-                                        value = stats.totalPresent.toString(),
-                                        icon = Icons.Outlined.CheckCircle,
-                                        color = palette.present,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                if (usePoints) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        CompactStatTile(
-                                            label = "Absent",
-                                            value = stats.totalAbsent.toString(),
-                                            icon = Icons.Outlined.HighlightOff,
-                                            color = palette.absent,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        CompactStatTile(
-                                            label = "Late",
-                                            value = stats.totalLate.toString(),
-                                            icon = Icons.Rounded.AccessTime,
-                                            color = palette.late,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                } else {
-                                    // Layout Invariant: centered Absent tile on row 2 when usePointsSystem == false
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        CompactStatTile(
-                                            label = "Absent",
-                                            value = stats.totalAbsent.toString(),
-                                            icon = Icons.Outlined.HighlightOff,
-                                            color = palette.absent,
-                                            modifier = Modifier.width(tileWidth),
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -352,12 +347,21 @@ fun CombinedDashboardScreen(
                 }
             }
 
-            // 2. 20-Week Activity Heatmap
+            // 2. Full-Year Activity Heatmap
             if (settings.showAttendanceHeatmap) {
+                val heatmapTimetables = if (dashboard.selectedFilterId == AttendEaseUiState.FILTER_ALL_TIMETABLES) {
+                    allTimetables
+                } else {
+                    allTimetables.filter { it.id == dashboard.selectedFilterId }
+                }
                 item(key = "activity_heatmap", contentType = "heatmap") {
                     AttendanceHeatmap(
                         records = dashboard.effectiveHeatmapRecords,
                         usePointsSystem = usePoints,
+                        settings = settings,
+                        holidays = uiState.store.holidays,
+                        cancelledRecords = dashboard.cancelledHeatmapRecords,
+                        timetables = heatmapTimetables,
                     )
                 }
             }
@@ -569,17 +573,7 @@ private fun CompactGoalAndBunkRow(
             strokeCap = StrokeCap.Round,
         )
 
-        if (showBunkPredictor && stats.isBelowPar && stats.overallNeededToRecover != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Need ${stats.overallNeededToRecover} consecutive class${if (stats.overallNeededToRecover == 1) "" else "es"} to reach minimum requirement",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = palette.alert,
-            )
-        } else if (showBunkPredictor && !stats.isBelowPar && stats.overallSafeSkips != null) {
+        if (showBunkPredictor && !stats.isBelowPar && stats.overallSafeSkips != null) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "Bunk predictor: ${stats.overallSafeSkips} safe skip${if (stats.overallSafeSkips == 1) "" else "s"} above minimum",
@@ -605,7 +599,7 @@ private fun SubjectBreakdownCard(
     val ratioText = if (usePoints) {
         "${formatWholeOrOneDecimal(stat.attendedPoints)} / ${formatWholeOrOneDecimal(stat.conductedPoints)} pts"
     } else {
-        "${formatWholeOrOneDecimal(stat.attendedPoints)} / ${stat.totalConducted} classes"
+        "${formatWholeOrOneDecimal(stat.attendedPoints)} / ${stat.effectiveTotalClasses} classes"
     }
 
     val targetProgress = (stat.percentage / 100.0).toFloat().coerceIn(0f, 1f)
@@ -698,11 +692,12 @@ private fun SubjectBreakdownCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val cancelledSuffix = if (stat.cancelledCount > 0) " • C: ${stat.cancelledCount}" else ""
             Text(
                 text = if (usePoints) {
-                    "P: ${stat.presentCount} • L: ${stat.lateCount} • A: ${stat.absentCount}"
+                    "P: ${stat.presentCount} • L: ${stat.lateCount} • A: ${stat.absentCount}$cancelledSuffix"
                 } else {
-                    "P: ${stat.presentCount} • A: ${stat.absentCount}"
+                    "P: ${stat.presentCount} • A: ${stat.absentCount}$cancelledSuffix"
                 },
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,

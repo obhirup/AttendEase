@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.HighlightOff
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -39,6 +40,7 @@ fun StatusBadge(
         AttendanceStatus.PRESENT -> Triple("Present", Icons.Outlined.CheckCircle, palette.present)
         AttendanceStatus.LATE -> Triple("Late", Icons.Rounded.AccessTime, palette.late)
         AttendanceStatus.ABSENT -> Triple("Absent", Icons.Outlined.HighlightOff, palette.absent)
+        AttendanceStatus.CANCELLED -> Triple("Cancelled", Icons.Outlined.EventBusy, palette.textSecondary)
         AttendanceStatus.NOT_MARKED -> Triple("Pending", Icons.Rounded.RadioButtonUnchecked, palette.textMuted)
     }
     SemanticBadge(

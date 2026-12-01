@@ -1,6 +1,22 @@
 package com.obhirup.attendease.ui.components
 
-import androidx.compose.foundation.Canvas
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +24,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,81 +37,181 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
+import com.obhirup.attendease.data.model.Holiday
+import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.AttendanceCalculator
 import com.obhirup.attendease.domain.HeatmapCell
 import com.obhirup.attendease.domain.HeatmapDaySummary
+import com.obhirup.attendease.domain.HeatmapGrid
 import com.obhirup.attendease.domain.HolidayPolicy
 import com.obhirup.attendease.ui.theme.AppPalette
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlinx.coroutines.flow.first
 
 private val HeatmapDayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
 private val HeatmapCellSize = 17.dp
 private val HeatmapCellSpacing = 4.dp
-private val HeatmapAxisHeight = 26.dp
+private val HeatmapMonthHeaderHeight = 18.dp
 
+internal const val MIN_HEATMAP_YEAR = 1900
+internal const val MAX_HEATMAP_YEAR = 2100
+
+internal enum class HeatmapYearLanding {
+    CURRENT_WEEK,
+    START_OF_YEAR,
+    END_OF_YEAR,
+}
+
+@Immutable
+internal data class HeatmapYearState(
+    val year: Int,
+    val landing: HeatmapYearLanding = HeatmapYearLanding.CURRENT_WEEK,
+)
+
+internal fun advanceHeatmapYear(currentYear: Int, delta: Int): HeatmapYearState = when {
+    delta > 0 -> HeatmapYearState(
+        year = (currentYear + 1).coerceAtMost(MAX_HEATMAP_YEAR),
+        landing = HeatmapYearLanding.START_OF_YEAR,
+    )
+    delta < 0 -> HeatmapYearState(
+        year = (currentYear - 1).coerceAtLeast(MIN_HEATMAP_YEAR),
+        landing = HeatmapYearLanding.END_OF_YEAR,
+    )
+    else -> HeatmapYearState(
+        year = currentYear.coerceIn(MIN_HEATMAP_YEAR, MAX_HEATMAP_YEAR),
+        landing = HeatmapYearLanding.CURRENT_WEEK,
+    )
+}
+
+internal fun computeHeatmapScrollTargetPx(
+    landing: HeatmapYearLanding,
+    grid: HeatmapGrid,
+    referenceDate: LocalDate,
+    cellStepPx: Float,
+    viewportWidthPx: Int,
+    maxScrollPx: Int,
+): Int {
+    if (maxScrollPx <= 0) return 0
+    return when (landing) {
+        HeatmapYearLanding.START_OF_YEAR -> 0
+        HeatmapYearLanding.END_OF_YEAR -> maxScrollPx
+        HeatmapYearLanding.CURRENT_WEEK -> {
+            val totalWeeks = grid.weekCount.coerceAtLeast(1)
+            val weekIndex = (ChronoUnit.DAYS.between(grid.startMonday, referenceDate) / 7L)
+                .toInt()
+                .coerceIn(0, totalWeeks - 1)
+            ((weekIndex * cellStepPx) - viewportWidthPx * 0.6f)
+                .roundToInt()
+                .coerceIn(0, maxScrollPx)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AttendanceHeatmap(
     records: List<AttendanceRecord>,
     usePointsSystem: Boolean,
     modifier: Modifier = Modifier,
-    weekCount: Int = 20,
+    initialYear: Int = LocalDate.now().year,
     referenceDate: LocalDate = LocalDate.now(),
+    settings: AppSettings? = null,
+    holidays: List<Holiday> = emptyList(),
+    cancelledRecords: List<AttendanceRecord> = emptyList(),
+    timetables: List<Timetable> = emptyList(),
     onDateSelected: ((LocalDate?) -> Unit)? = null,
 ) {
     val palette = LocalAppPalette.current
-    val horizontalScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val hostView = LocalView.current
+
+    var yearState by remember(initialYear) {
+        mutableStateOf(HeatmapYearState(year = initialYear, landing = HeatmapYearLanding.CURRENT_WEEK))
+    }
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
-    val axisDateFmt = remember { DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()) }
     val detailDateFmt = remember { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault()) }
 
-    val grid = remember(records, usePointsSystem, weekCount, referenceDate) {
-        AttendanceCalculator.buildHeatmapGrid(
+    val activeGrid = remember(
+        yearState.year,
+        records,
+        usePointsSystem,
+        referenceDate,
+        settings,
+        holidays,
+        cancelledRecords,
+        timetables,
+    ) {
+        AttendanceCalculator.buildYearHeatmapGrid(
+            year = yearState.year,
             records = records,
             usePointsSystem = usePointsSystem,
-            weekCount = weekCount,
             referenceDate = referenceDate,
+            settings = settings,
+            holidays = holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = timetables,
         )
     }
 
-    LaunchedEffect(weekCount) {
-        horizontalScroll.scrollTo(horizontalScroll.maxValue)
-    }
-
     val selectedKey = selectedDate?.let { HolidayPolicy.formatDate(it) }
-    val selectedSummary = selectedKey?.let { grid.dailySummaries[it] }
-    val gridWidth = HeatmapCellSize * weekCount + HeatmapCellSpacing * (weekCount - 1)
+    val selectedSummary = selectedKey?.let { activeGrid.dailySummaries[it] }
 
     AppCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(18.dp),
     ) {
-        // Header + compact color legend
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -105,9 +223,46 @@ fun AttendanceHeatmap(
                     fontWeight = FontWeight.Bold,
                 ),
                 color = palette.textPrimary,
-                modifier = Modifier.weight(1f),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            val isCurrentYear = yearState.year == referenceDate.year
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !isCurrentYear) {
+                        selectedDate = null
+                        onDateSelected?.invoke(null)
+                        yearState = HeatmapYearState(
+                            year = referenceDate.year,
+                            landing = HeatmapYearLanding.CURRENT_WEEK,
+                        )
+                    },
+                shape = RoundedCornerShape(8.dp),
+                color = if (isCurrentYear) palette.surfaceSubtle else palette.accent.copy(alpha = 0.14f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isCurrentYear) palette.border else palette.accent.copy(alpha = 0.45f),
+                ),
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
+            ) {
+                Text(
+                    text = yearState.year.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (isCurrentYear) palette.textSecondary else palette.accent,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             HeatmapLegendChip(
                 color = lerp(
                     palette.surfaceSubtle,
@@ -116,21 +271,19 @@ fun AttendanceHeatmap(
                 ),
                 label = "Missed",
             )
-            Spacer(modifier = Modifier.width(6.dp))
             HeatmapLegendChip(color = palette.late, label = "Mixed")
-            Spacer(modifier = Modifier.width(6.dp))
             HeatmapLegendChip(color = palette.present, label = "Present")
+            HeatmapLegendChip(color = palette.accent, label = "Holiday")
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Day letters pinned on left + horizontally scrollable N-week grid & bottom date axis
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
         ) {
             Column(
-                modifier = Modifier.padding(end = 8.dp, bottom = HeatmapAxisHeight),
+                modifier = Modifier.padding(top = HeatmapMonthHeaderHeight, end = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(HeatmapCellSpacing),
             ) {
                 HeatmapDayLetters.forEach { letter ->
@@ -150,81 +303,268 @@ fun AttendanceHeatmap(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(horizontalScroll),
-            ) {
-                Column(
-                    modifier = Modifier.padding(start = 2.dp, end = 24.dp),
+            AnimatedContent(
+                targetState = yearState.year,
+                transitionSpec = {
+                    val direction = targetState - initialState
+                    val transform = if (palette.disableAnimations || direction == 0) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else if (direction > 0) {
+                        (slideInHorizontally(
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> (fullWidth / 3).coerceAtLeast(1) },
+                        ) + fadeIn(tween(durationMillis = 200))) togetherWith
+                            (slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> -(fullWidth / 3).coerceAtLeast(1) },
+                            ) + fadeOut(tween(durationMillis = 180)))
+                    } else {
+                        (slideInHorizontally(
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> -(fullWidth / 3).coerceAtLeast(1) },
+                        ) + fadeIn(tween(durationMillis = 200))) togetherWith
+                            (slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> (fullWidth / 3).coerceAtLeast(1) },
+                            ) + fadeOut(tween(durationMillis = 180)))
+                    }
+                    transform.using(SizeTransform(clip = true))
+                },
+                label = "HeatmapYearTransition",
+                modifier = Modifier.weight(1f),
+            ) { targetYear ->
+                val yearGrid = if (targetYear == yearState.year) {
+                    activeGrid
+                } else {
+                    remember(
+                        targetYear,
+                        records,
+                        usePointsSystem,
+                        referenceDate,
+                        settings,
+                        holidays,
+                        cancelledRecords,
+                        timetables,
+                    ) {
+                        AttendanceCalculator.buildYearHeatmapGrid(
+                            year = targetYear,
+                            records = records,
+                            usePointsSystem = usePointsSystem,
+                            referenceDate = referenceDate,
+                            settings = settings,
+                            holidays = holidays,
+                            cancelledRecords = cancelledRecords,
+                            timetables = timetables,
+                        )
+                    }
+                }
+                val pageLanding = if (targetYear == yearState.year) {
+                    yearState.landing
+                } else {
+                    HeatmapYearLanding.CURRENT_WEEK
+                }
+
+                val horizontalScroll = rememberScrollState()
+                var viewportWidthPx by remember { mutableIntStateOf(0) }
+                var didApplyInitialScroll by remember(targetYear) { mutableStateOf(false) }
+
+                val cellStepPx = with(density) { (HeatmapCellSize + HeatmapCellSpacing).toPx() }
+                LaunchedEffect(targetYear, viewportWidthPx, pageLanding) {
+                    if (viewportWidthPx > 0 && !didApplyInitialScroll) {
+                        val maxScroll = snapshotFlow { horizontalScroll.maxValue }
+                            .first { it < Int.MAX_VALUE }
+                        val targetScroll = computeHeatmapScrollTargetPx(
+                            landing = pageLanding,
+                            grid = yearGrid,
+                            referenceDate = referenceDate,
+                            cellStepPx = cellStepPx,
+                            viewportWidthPx = viewportWidthPx,
+                            maxScrollPx = maxScroll,
+                        )
+                        horizontalScroll.scrollTo(targetScroll)
+                        didApplyInitialScroll = true
+                    }
+                }
+
+                val thresholdPx = with(density) { 80.dp.toPx() }
+                val maxVisualOffsetPx = with(density) { 44.dp.toPx() }
+                var rawPullPx by remember(targetYear) { mutableFloatStateOf(0f) }
+                var isPullingEdge by remember(targetYear) { mutableStateOf(false) }
+                var crossedHapticThreshold by remember(targetYear) { mutableStateOf(false) }
+
+                val animatedPullPx by animateFloatAsState(
+                    targetValue = if (isPullingEdge) rawPullPx else 0f,
+                    animationSpec = if (palette.disableAnimations || isPullingEdge) {
+                        snap()
+                    } else {
+                        spring(stiffness = Spring.StiffnessMediumLow)
+                    },
+                    label = "HeatmapEdgePull",
+                )
+
+                val canPullPrev = targetYear > MIN_HEATMAP_YEAR
+                val canPullNext = targetYear < MAX_HEATMAP_YEAR
+
+                val visualTranslationX = if (palette.disableAnimations || abs(animatedPullPx) < 0.5f) {
+                    0f
+                } else {
+                    val ratio = (abs(animatedPullPx) / thresholdPx).coerceIn(0f, 1.5f)
+                    sign(animatedPullPx) * maxVisualOffsetPx * (1f - exp(-ratio * 1.4f))
+                }
+
+                val nestedScrollConnection = remember(targetYear, horizontalScroll, thresholdPx, canPullPrev, canPullNext) {
+                    object : NestedScrollConnection {
+                        private fun updatePull(nextRaw: Float) {
+                            rawPullPx = nextRaw
+                            isPullingEdge = abs(nextRaw) > 0.5f
+                            val crossed = abs(nextRaw) >= thresholdPx
+                            if (crossed && !crossedHapticThreshold) {
+                                hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                crossedHapticThreshold = true
+                            } else if (!crossed) {
+                                crossedHapticThreshold = false
+                            }
+                        }
+
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (source != NestedScrollSource.UserInput) return Offset.Zero
+                            if (rawPullPx > 0f && available.x < 0f) {
+                                val recovered = (-available.x).coerceAtMost(rawPullPx)
+                                updatePull((rawPullPx - recovered).let { if (it <= 1f) 0f else it })
+                                return Offset(x = -recovered, y = 0f)
+                            }
+                            if (rawPullPx < 0f && available.x > 0f) {
+                                val recovered = available.x.coerceAtMost(-rawPullPx)
+                                updatePull((rawPullPx + recovered).let { if (it >= -1f) 0f else it })
+                                return Offset(x = recovered, y = 0f)
+                            }
+                            return Offset.Zero
+                        }
+
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource,
+                        ): Offset {
+                            if (source != NestedScrollSource.UserInput) return Offset.Zero
+                            if (available.x > 0.5f && horizontalScroll.value == 0 && canPullPrev) {
+                                val next = (rawPullPx + available.x).coerceAtMost(thresholdPx * 1.45f)
+                                updatePull(next)
+                                return Offset(x = available.x, y = 0f)
+                            }
+                            if (available.x < -0.5f && horizontalScroll.value >= horizontalScroll.maxValue && canPullNext) {
+                                val next = (rawPullPx + available.x).coerceAtLeast(-thresholdPx * 1.45f)
+                                updatePull(next)
+                                return Offset(x = available.x, y = 0f)
+                            }
+                            return Offset.Zero
+                        }
+
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            val currentPull = rawPullPx
+                            if (abs(currentPull) >= thresholdPx) {
+                                val delta = if (currentPull > 0f) -1 else 1
+                                rawPullPx = 0f
+                                isPullingEdge = false
+                                crossedHapticThreshold = false
+                                selectedDate = null
+                                onDateSelected?.invoke(null)
+                                yearState = advanceHeatmapYear(targetYear, delta)
+                                return Velocity(available.x, 0f)
+                            }
+                            if (abs(currentPull) > 0f || isPullingEdge) {
+                                rawPullPx = 0f
+                                isPullingEdge = false
+                                crossedHapticThreshold = false
+                            }
+                            return Velocity.Zero
+                        }
+
+                        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                            if (abs(rawPullPx) > 0f || isPullingEdge) {
+                                rawPullPx = 0f
+                                isPullingEdge = false
+                                crossedHapticThreshold = false
+                            }
+                            return Velocity.Zero
+                        }
+                    }
+                }
+
+                val gridWidth = HeatmapCellSize * yearGrid.weekCount +
+                    HeatmapCellSpacing * (yearGrid.weekCount - 1).coerceAtLeast(0)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .onSizeChanged { size -> viewportWidthPx = size.width }
+                        .nestedScroll(nestedScrollConnection),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(HeatmapCellSpacing)) {
-                        grid.weeks.forEach { weekCells ->
-                            Column(verticalArrangement = Arrangement.spacedBy(HeatmapCellSpacing)) {
-                                weekCells.forEach { cell ->
-                                    HeatmapDaySquare(
-                                        cell = cell,
-                                        isSelected = selectedDate == cell.date,
-                                        palette = palette,
-                                        onClick = {
-                                            val next = if (selectedDate == cell.date) null else cell.date
-                                            selectedDate = next
-                                            onDateSelected?.invoke(next)
-                                        },
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(horizontalScroll)
+                            .graphicsLayer { translationX = visualTranslationX },
+                    ) {
+                        Column(modifier = Modifier.padding(start = 2.dp, end = 16.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(gridWidth)
+                                    .height(HeatmapMonthHeaderHeight),
+                            ) {
+                                yearGrid.monthLabels.forEach { (colIndex, label) ->
+                                    val xOffset = (HeatmapCellSize + HeatmapCellSpacing) * colIndex
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = palette.textMuted,
+                                        modifier = Modifier.offset(x = xOffset),
                                     )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(HeatmapCellSpacing)) {
+                                yearGrid.weeks.forEach { weekCells ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(HeatmapCellSpacing)) {
+                                        weekCells.forEach { cell ->
+                                            HeatmapDaySquare(
+                                                cell = cell,
+                                                isSelected = !cell.isOutsideYear && selectedDate == cell.date,
+                                                palette = palette,
+                                                onClick = {
+                                                    val next = if (selectedDate == cell.date) null else cell.date
+                                                    selectedDate = next
+                                                    onDateSelected?.invoke(next)
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Bottom date axis every 3 weeks with upward caret
-                    Box(
-                        modifier = Modifier
-                            .width(gridWidth)
-                            .height(HeatmapAxisHeight - 4.dp),
-                    ) {
-                        for (w in 0 until weekCount) {
-                            if ((weekCount - 1 - w) % 3 == 0) {
-                                val weekEndSunday = grid.startMonday.plusDays((w * 7 + 6).toLong())
-                                val tickDate = if (weekEndSunday.isAfter(referenceDate)) {
-                                    referenceDate
-                                } else {
-                                    weekEndSunday
-                                }
-                                val label = tickDate.format(axisDateFmt)
-                                val centerX = (HeatmapCellSize + HeatmapCellSpacing) * w + (HeatmapCellSize / 2f)
-                                Column(
-                                    modifier = Modifier
-                                        .offset(x = centerX - 24.dp)
-                                        .width(48.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Canvas(modifier = Modifier.size(width = 8.dp, height = 4.dp)) {
-                                        val path = Path().apply {
-                                            moveTo(size.width / 2f, 0f)
-                                            lineTo(size.width, size.height)
-                                            lineTo(0f, size.height)
-                                            close()
-                                        }
-                                        drawPath(path = path, color = palette.textMuted)
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = palette.textMuted,
-                                    )
-                                }
-                            }
-                        }
+                    val activePullRatio = (abs(animatedPullPx) / thresholdPx).coerceIn(0f, 1f)
+                    if (activePullRatio > 0.08f) {
+                        val isPrev = animatedPullPx > 0f
+                        val edgeYear = if (isPrev) targetYear - 1 else targetYear + 1
+                        val armed = abs(animatedPullPx) >= thresholdPx
+                        HeatmapEdgeYearCue(
+                            year = edgeYear,
+                            isPrevious = isPrev,
+                            armed = armed,
+                            progress = activePullRatio,
+                            palette = palette,
+                            modifier = Modifier
+                                .align(if (isPrev) Alignment.CenterStart else Alignment.CenterEnd)
+                                .padding(top = HeatmapMonthHeaderHeight),
+                        )
                     }
                 }
             }
@@ -232,52 +572,165 @@ fun AttendanceHeatmap(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Compact inline detail strip
         val stripShape = RoundedCornerShape(10.dp)
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(stripShape)
                 .background(palette.surfaceSubtle, stripShape)
                 .border(1.dp, palette.border, stripShape)
                 .padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selectedDate == null) {
+            val inspectedDate = selectedDate
+            if (inspectedDate == null) {
                 Text(
                     text = "Tap on any square to inspect",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = palette.textSecondary,
                 )
             } else {
-                val formattedDate = selectedDate!!.format(detailDateFmt)
-                Text(
-                    text = formattedDate,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = palette.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                val summaryText = selectedSummary?.formatSummary(usePointsSystem) ?: "No classes logged"
+                val formattedDate = inspectedDate.format(detailDateFmt)
+                val isCancelledDayGranted = selectedSummary?.isCancelledDayGranted == true
                 val hasLogs = selectedSummary != null && selectedSummary.totalConducted > 0
-                Text(
-                    text = summaryText,
-                    maxLines = 1,
-                    textAlign = TextAlign.End,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = if (hasLogs) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                    color = if (hasLogs) palette.accent else palette.textMuted,
+                val isHoliday = selectedSummary?.isHoliday == true
+                val hasOnlyCancelled = selectedSummary?.hasOnlyCancelled == true
+                val holidayLabel = if (isHoliday) {
+                    formatInspectorHolidayLabel(
+                        date = inspectedDate,
+                        summary = selectedSummary,
+                    )
+                } else {
+                    null
+                }
+                val rightLabel = when {
+                    isCancelledDayGranted -> selectedSummary.formatSummary(usePointsSystem)
+                    hasLogs -> selectedSummary.formatSummary(usePointsSystem)
+                    holidayLabel != null -> holidayLabel
+                    hasOnlyCancelled -> selectedSummary.formatSummary(usePointsSystem)
+                    else -> "No classes logged"
+                }
+                val rightColor = when {
+                    isCancelledDayGranted -> palette.present
+                    hasLogs -> palette.accent
+                    holidayLabel != null -> palette.accent
+                    hasOnlyCancelled -> palette.textSecondary
+                    else -> palette.textMuted
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formattedDate,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = rightLabel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                            fontWeight = if (isCancelledDayGranted || hasLogs || holidayLabel != null || hasOnlyCancelled) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.SemiBold
+                            },
+                        ),
+                        color = rightColor,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (holidayLabel != null && hasLogs) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = holidayLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = palette.accent,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeatmapEdgeYearCue(
+    year: Int,
+    isPrevious: Boolean,
+    armed: Boolean,
+    progress: Float,
+    palette: AppPalette,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .padding(horizontal = 4.dp)
+            .graphicsLayer { alpha = progress.coerceIn(0.25f, 1f) },
+        shape = RoundedCornerShape(10.dp),
+        color = if (armed) palette.accent else palette.surface,
+        border = BorderStroke(1.dp, if (armed) palette.accent else palette.dialogBorder),
+        shadowElevation = if (palette.amoledMode || palette.disableTranslucency) 0.dp else 4.dp,
+        tonalElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isPrevious) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = null,
+                    tint = if (armed) palette.onAccent else palette.textPrimary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                text = year.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                color = if (armed) palette.onAccent else palette.textPrimary,
+            )
+            if (!isPrevious) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = if (armed) palette.onAccent else palette.textPrimary,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
+    }
+}
+
+private fun formatInspectorHolidayLabel(
+    date: LocalDate,
+    summary: HeatmapDaySummary?,
+): String {
+    if (summary?.isWeeklyHoliday == true) {
+        val dayName = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+        return "$dayName (Weekly Holiday)"
+    }
+    val rawTitle = summary?.holidayName?.trim().orEmpty()
+    return when {
+        rawTitle.isEmpty() -> "Holiday"
+        rawTitle.contains("holiday", ignoreCase = true) -> rawTitle
+        else -> "$rawTitle (Holiday)"
     }
 }
 
@@ -288,13 +741,13 @@ private fun HeatmapDaySquare(
     palette: AppPalette,
     onClick: () -> Unit,
 ) {
-    if (cell.isFuture) {
+    if (cell.isOutsideYear) {
         Spacer(modifier = Modifier.size(HeatmapCellSize))
         return
     }
 
-    val fill = heatmapCellFillColor(cell.summary, palette)
-    val rawBorder = heatmapCellBorderColor(cell.summary, isSelected, palette)
+    val fill = heatmapCellFillColor(cell, palette)
+    val rawBorder = heatmapCellBorderColor(cell, isSelected, palette)
     val isBrightFill = fill.luminance() > 0.7f
     val border = if (isSelected && isBrightFill && rawBorder.luminance() > 0.7f) {
         palette.onAccent
@@ -318,49 +771,72 @@ private fun HeatmapDaySquare(
 }
 
 private fun heatmapCellFillColor(
-    summary: HeatmapDaySummary?,
+    cell: HeatmapCell,
     palette: AppPalette,
 ): Color {
-    val emptyBg = palette.surfaceSubtle
-    if (summary == null || summary.totalConducted == 0) {
-        return emptyBg
+    val summary = cell.summary
+    val emptyBg = if (cell.isFuture) {
+        palette.surfaceSubtle.copy(alpha = if (palette.isDark) 0.45f else 0.55f)
+    } else {
+        palette.surfaceSubtle
     }
-    if (summary.absentCount == 0 && summary.lateCount == 0) {
-        return if (summary.presentCount >= 2) {
-            palette.present
-        } else {
-            palette.present.copy(alpha = if (palette.isDark) 0.78f else 0.80f)
+    if (summary != null && summary.totalEffectiveActivity > 0) {
+        val presentPlusGranted = summary.presentCount + summary.grantedCancelledCount
+        if (summary.absentCount == 0 && summary.lateCount == 0) {
+            return if (presentPlusGranted >= 2 || summary.grantedCancelledCount > 0) {
+                palette.present
+            } else {
+                palette.present.copy(alpha = if (palette.isDark) 0.78f else 0.80f)
+            }
         }
+        if (presentPlusGranted == 0 && summary.lateCount == 0) {
+            return lerp(palette.surfaceSubtle, palette.absent, if (palette.isDark) 0.72f else 0.75f)
+        }
+        val ratio = summary.attendanceRatio.toFloat()
+        if (summary.absentCount == 0) {
+            return lerp(palette.late, palette.present, (ratio * 0.55f).coerceIn(0.15f, 0.55f))
+        }
+        if (ratio >= 0.5f) {
+            return lerp(palette.late, palette.present, ((ratio - 0.5f) * 0.7f).coerceIn(0f, 0.35f))
+        }
+        return lerp(palette.absent, palette.late, (ratio * 1.6f).coerceIn(0.45f, 1f))
     }
-    if (summary.presentCount == 0 && summary.lateCount == 0) {
-        return lerp(emptyBg, palette.absent, if (palette.isDark) 0.72f else 0.75f)
+    if (cell.isHoliday) {
+        return palette.accent
     }
-    val ratio = summary.attendanceRatio.toFloat()
-    if (summary.absentCount == 0) {
-        return lerp(palette.late, palette.present, (ratio * 0.55f).coerceIn(0.15f, 0.55f))
-    }
-    if (ratio >= 0.5f) {
-        return lerp(palette.late, palette.present, (ratio - 0.5f) * 1.4f)
-    }
-    return lerp(palette.absent, palette.late, ratio * 1.6f)
+    return emptyBg
 }
 
 private fun heatmapCellBorderColor(
-    summary: HeatmapDaySummary?,
+    cell: HeatmapCell,
     isSelected: Boolean,
     palette: AppPalette,
 ): Color {
-    if (isSelected) return palette.accent
-    if (summary == null || summary.totalConducted == 0) {
-        return palette.border
+    val summary = cell.summary
+    val isThemeHolidayCell = cell.isHoliday && (summary == null || summary.totalEffectiveActivity == 0)
+    if (isSelected) {
+        return if (isThemeHolidayCell) palette.textPrimary else palette.accent
     }
-    if (summary.absentCount == 0 && summary.lateCount == 0) {
-        return palette.present.copy(alpha = if (palette.isDark) 0.90f else 0.75f)
+    if (summary != null && summary.totalEffectiveActivity > 0) {
+        val presentPlusGranted = summary.presentCount + summary.grantedCancelledCount
+        if (summary.absentCount == 0 && summary.lateCount == 0) {
+            return palette.present.copy(alpha = if (palette.isDark) 0.90f else 0.78f)
+        }
+        if (presentPlusGranted == 0 && summary.lateCount == 0) {
+            return palette.absent.copy(alpha = if (palette.isDark) 0.65f else 0.55f)
+        }
+        return palette.late.copy(alpha = if (palette.isDark) 0.75f else 0.65f)
     }
-    if (summary.presentCount == 0 && summary.lateCount == 0) {
-        return palette.absent.copy(alpha = if (palette.isDark) 0.65f else 0.55f)
+    if (cell.isHoliday) {
+        return palette.accent
     }
-    return palette.late.copy(alpha = if (palette.isDark) 0.75f else 0.65f)
+    if (summary?.hasOnlyCancelled == true) {
+        return palette.textMuted.copy(alpha = 0.55f)
+    }
+    if (cell.isFuture) {
+        return palette.border.copy(alpha = 0.55f)
+    }
+    return palette.border
 }
 
 @Composable

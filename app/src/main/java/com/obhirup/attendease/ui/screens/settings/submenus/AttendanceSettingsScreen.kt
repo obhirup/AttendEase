@@ -7,8 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.RuleFolder
+import androidx.compose.material.icons.outlined.Weekend
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -20,10 +21,11 @@ import com.obhirup.attendease.ui.screens.settings.SettingsMenuItem
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 
 @Composable
-fun DataBackupSettingsScreen(
+fun AttendanceSettingsScreen(
     onBack: () -> Unit,
-    onOpenBackupRestoreDialog: () -> Unit,
-    onOpenManageSchedules: () -> Unit,
+    onOpenCriteria: () -> Unit,
+    onOpenHolidays: () -> Unit,
+    onOpenReminders: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -31,20 +33,22 @@ fun DataBackupSettingsScreen(
     val collapseBehavior = rememberCollapsingHeaderBehavior(
         canScrollVertically = { listState.canScrollForward || listState.canScrollBackward },
     )
+
     val items = listOf(
         SettingsMenuItem(
-            icon = Icons.Outlined.Backup,
-            iconColor = palette.accent,
-            title = "Local Backup & Restore",
-            subtitle = "Export or import JSON backup of your attendance records",
-            onClick = onOpenBackupRestoreDialog,
+            icon = Icons.Outlined.RuleFolder,
+            title = "Criteria & Goals",
+            onClick = onOpenCriteria,
         ),
         SettingsMenuItem(
-            icon = Icons.Rounded.Schedule,
-            iconColor = palette.late,
-            title = "Manage Timetables",
-            subtitle = "Create, switch, rename, archive, or delete timetables while keeping historical logs",
-            onClick = onOpenManageSchedules,
+            icon = Icons.Outlined.Weekend,
+            title = "Holidays",
+            onClick = onOpenHolidays,
+        ),
+        SettingsMenuItem(
+            icon = Icons.Outlined.NotificationsActive,
+            title = "Reminders",
+            onClick = onOpenReminders,
         ),
     )
 
@@ -55,7 +59,7 @@ fun DataBackupSettingsScreen(
             .nestedScroll(collapseBehavior.nestedScrollConnection),
     ) {
         GradientAppBar(
-            title = "Data & Storage",
+            title = "Attendance",
             onNavigateBack = onBack,
             collapseState = collapseBehavior.state,
         )
@@ -65,7 +69,7 @@ fun DataBackupSettingsScreen(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
-            item(key = "data_storage_items") {
+            item(key = "attendance_settings_items") {
                 SettingsMenuCardList(items = items)
             }
         }

@@ -4,12 +4,14 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.obhirup.attendease.MainActivity
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.Holiday
 import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.ui.state.AppTab
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -106,6 +108,13 @@ object NotificationScheduler {
             }
 
             for (session in daySessions) {
+                val existing = records.firstOrNull {
+                    it.classSessionId == session.id && it.date == dateStr
+                }
+                if (existing?.status == AttendanceStatus.CANCELLED) {
+                    continue
+                }
+
                 if (settings.enableClassReminder) {
                     val startDateTime = ZonedDateTime.of(
                         targetDate,
@@ -137,9 +146,6 @@ object NotificationScheduler {
                 }
 
                 if (settings.enableMissedClassReminder) {
-                    val existing = records.firstOrNull {
-                        it.classSessionId == session.id && it.date == dateStr
-                    }
                     if (existing == null || existing.status == AttendanceStatus.NOT_MARKED) {
                         val missedDateTime = ZonedDateTime.of(
                             targetDate,
@@ -208,6 +214,8 @@ object NotificationScheduler {
                     title = trigger.title,
                     body = trigger.body,
                     channelId = trigger.channelId,
+                    sessionId = trigger.sessionId,
+                    dateKey = trigger.dateKey,
                     flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ) ?: continue
 
@@ -297,6 +305,8 @@ object NotificationScheduler {
         title: String?,
         body: String?,
         channelId: String,
+        sessionId: String? = null,
+        dateKey: String? = null,
         flags: Int,
     ): PendingIntent? {
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
@@ -305,8 +315,27 @@ object NotificationScheduler {
             putExtra(EXTRA_CHANNEL_ID, channelId)
             if (title != null) putExtra(EXTRA_TITLE, title)
             if (body != null) putExtra(EXTRA_BODY, body)
+            if (sessionId != null) putExtra(EXTRA_SESSION_ID, sessionId)
+            if (dateKey != null) putExtra(EXTRA_DATE_KEY, dateKey)
         }
         return PendingIntent.getBroadcast(context, alarmId, intent, flags)
+    }
+
+    /**
+     * Returns true when persisted attendance marks the occurrence ([sessionId], [dateKey])
+     * as [AttendanceStatus.CANCELLED], signaling [ReminderAlarmReceiver] to suppress posting.
+     */
+    fun isOccurrenceCancelled(
+        records: List<AttendanceRecord>,
+        sessionId: String?,
+        dateKey: String?,
+    ): Boolean {
+        if (sessionId.isNullOrBlank() || dateKey.isNullOrBlank()) return false
+        return records.any {
+            it.classSessionId == sessionId &&
+                it.date == dateKey &&
+                it.status == AttendanceStatus.CANCELLED
+        }
     }
 
     internal fun stableAlarmId(key: String): Int {
@@ -319,9 +348,30 @@ object NotificationScheduler {
         return if (result == 0) 1 else result
     }
 
+    fun buildNotificationTapIntent(context: Context): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_TAB, TAB_DAILY)
+        }
+
+    fun consumeRequestedTab(intent: Intent?): AppTab? {
+        val target = intent?.getStringExtra(EXTRA_OPEN_TAB) ?: return null
+        intent.removeExtra(EXTRA_OPEN_TAB)
+        return when (target) {
+            TAB_DAILY -> AppTab.DAILY
+            else -> null
+        }
+    }
+
     const val ACTION_TRIGGER_REMINDER = "com.obhirup.attendease.ACTION_TRIGGER_REMINDER"
     const val EXTRA_ALARM_ID = "extra_alarm_id"
     const val EXTRA_TITLE = "extra_title"
     const val EXTRA_BODY = "extra_body"
     const val EXTRA_CHANNEL_ID = "extra_channel_id"
+    const val EXTRA_SESSION_ID = "extra_session_id"
+    const val EXTRA_DATE_KEY = "extra_date_key"
+    const val EXTRA_OPEN_TAB = "extra_open_tab"
+    const val TAB_DAILY = "daily"
 }

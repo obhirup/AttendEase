@@ -8,7 +8,10 @@ import com.obhirup.attendease.data.model.Holiday
 import com.obhirup.attendease.data.model.Timetable
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -21,6 +24,9 @@ data class SubjectAttendanceStats(
     val presentCount: Int,
     val lateCount: Int,
     val absentCount: Int,
+    val cancelledCount: Int = 0,
+    val grantedCancelledClasses: Int = 0,
+    val grantedCancelledPoints: Double = 0.0,
     val percentage: Double,
     val isBelowPar: Boolean,
     val safeSkips: Int? = null,
@@ -28,7 +34,10 @@ data class SubjectAttendanceStats(
     val isBelowGoal: Boolean = false,
     val safeSkipsForGoal: Int? = null,
     val classesNeededForGoal: Int? = null,
-)
+) {
+    val effectiveTotalClasses: Int
+        get() = totalConducted + grantedCancelledClasses
+}
 
 @Immutable
 data class AttendanceStatsSummary(
@@ -38,7 +47,10 @@ data class AttendanceStatsSummary(
     val totalPresent: Int,
     val totalLate: Int,
     val totalAbsent: Int,
+    val totalCancelled: Int = 0,
     val totalConductedClasses: Int,
+    val grantedCancelledClasses: Int = 0,
+    val grantedCancelledPoints: Double = 0.0,
     val isBelowPar: Boolean,
     val overallSafeSkips: Int? = null,
     val overallNeededToRecover: Int? = null,
@@ -46,7 +58,16 @@ data class AttendanceStatsSummary(
     val overallSafeSkipsForGoal: Int? = null,
     val overallNeededForGoal: Int? = null,
     val subjectBreakdown: List<SubjectAttendanceStats>,
-)
+) {
+    val effectiveTotalClasses: Int
+        get() = totalConductedClasses + grantedCancelledClasses
+
+    val effectiveAttended: Double
+        get() = totalAttendedPoints
+
+    val effectiveTotal: Double
+        get() = totalConductedPoints
+}
 
 @Immutable
 data class HeatmapDaySummary(
@@ -54,21 +75,52 @@ data class HeatmapDaySummary(
     val presentCount: Int = 0,
     val lateCount: Int = 0,
     val absentCount: Int = 0,
+    val cancelledCount: Int = 0,
+    val grantedCancelledCount: Int = 0,
+    val grantedCancelledPoints: Double = 0.0,
     val earnedPoints: Double = 0.0,
     val maxPoints: Double = 0.0,
+    val isHoliday: Boolean = false,
+    val holidayName: String? = null,
+    val isWeeklyHoliday: Boolean = false,
+    val isCancelledDayGranted: Boolean = false,
 ) {
     val totalConducted: Int
         get() = presentCount + lateCount + absentCount
+
+    val totalEffectiveActivity: Int
+        get() = presentCount + grantedCancelledCount + lateCount + absentCount
+
+    val hasOnlyCancelled: Boolean
+        get() = totalConducted == 0 && cancelledCount > 0 && grantedCancelledCount == 0
 
     val attendanceRatio: Double
         get() = if (maxPoints > 0.0) (earnedPoints / maxPoints).coerceIn(0.0, 1.0) else 0.0
 
     fun formatSummary(usePointsSystem: Boolean): String {
-        if (totalConducted == 0) return "No classes logged"
-        return if (usePointsSystem) {
+        if (totalConducted == 0 && grantedCancelledCount > 0) {
+            return if (grantedCancelledCount == cancelledCount) {
+                "Cancelled day (Attendance granted)"
+            } else {
+                "Cancelled ($cancelledCount) • $grantedCancelledCount granted"
+            }
+        }
+        if (totalConducted == 0) {
+            return if (cancelledCount > 0) {
+                "Cancelled ($cancelledCount)"
+            } else {
+                "No classes logged"
+            }
+        }
+        val base = if (usePointsSystem) {
             "P: $presentCount  L: $lateCount  A: $absentCount"
         } else {
             "P: $presentCount  A: $absentCount"
+        }
+        return when {
+            cancelledCount <= 0 -> base
+            grantedCancelledCount > 0 -> "$base  C: $cancelledCount ($grantedCancelledCount granted)"
+            else -> "$base  C: $cancelledCount"
         }
     }
 }
@@ -79,6 +131,11 @@ data class HeatmapCell(
     val dateKey: String,
     val isFuture: Boolean,
     val summary: HeatmapDaySummary?,
+    val isHoliday: Boolean = summary?.isHoliday ?: false,
+    val holidayName: String? = summary?.holidayName,
+    val isWeeklyHoliday: Boolean = summary?.isWeeklyHoliday ?: false,
+    val isCancelledDayGranted: Boolean = summary?.isCancelledDayGranted ?: false,
+    val isOutsideYear: Boolean = false,
 )
 
 @Immutable
@@ -88,6 +145,8 @@ data class HeatmapGrid(
     val weekCount: Int,
     val weeks: List<List<HeatmapCell>>,
     val dailySummaries: Map<String, HeatmapDaySummary>,
+    val year: Int? = null,
+    val monthLabels: List<Pair<Int, String>> = emptyList(),
 )
 
 private data class ThresholdPrediction(
@@ -105,8 +164,23 @@ object AttendanceCalculator {
     private const val EPSILON = 1e-9
 
     /**
-     * Returns all conducted attendance records after applying timetable scope,
-     * holiday exclusions, and holiday attendance grant rules (past/current holidays only).
+     * Unified precedence rule for whether a `CANCELLED` record counts toward effective
+     * attendance credit: per-record override -> per-day override -> global toggle.
+     */
+    fun isCancelledRecordGranted(
+        record: AttendanceRecord,
+        settings: AppSettings,
+    ): Boolean {
+        if (record.status != AttendanceStatus.CANCELLED) return false
+        return record.grantAttendanceOverride
+            ?: settings.cancelledDayOverrides[record.date]
+            ?: settings.grantAttendanceOnCancelledDays
+    }
+
+    /**
+     * Returns only actually held attendance records (`Present`, `Late`, `Absent`) after applying
+     * timetable scope, holiday exclusions, and holiday attendance grant rules (past/current holidays
+     * only). Cancelled classes are never added to `Conducted`.
      */
     fun getEffectiveConductedRecords(
         records: List<AttendanceRecord>,
@@ -127,6 +201,10 @@ object AttendanceCalculator {
         val countedSessionDates = mutableSetOf<String>()
 
         for (record in filtered) {
+            if (record.status == AttendanceStatus.CANCELLED) {
+                countedSessionDates.add("${record.classSessionId}|${record.date}")
+                continue
+            }
             if (!record.isConducted) continue
 
             val recDate = HolidayPolicy.parseLocalDate(record.date)
@@ -214,8 +292,9 @@ object AttendanceCalculator {
     }
 
     /**
-     * Computes overall and per-subject attendance statistics, safe skips (bunk predictor),
-     * recovery counts, and target goal tracking.
+     * Computes overall and per-subject attendance statistics, keeping `Conducted`, `Present`,
+     * `Absent`, and `Cancelled` strictly faithful to raw held/cancelled counts while crediting
+     * granted cancelled records into effective attendance percentage and predictors.
      */
     fun calculateStatistics(
         records: List<AttendanceRecord>,
@@ -235,8 +314,8 @@ object AttendanceCalculator {
         )
 
         val usePoints = settings.usePointsSystem
-        var totalAttendedPoints = 0.0
-        var totalConductedPoints = 0.0
+        var conductedAttendedPoints = 0.0
+        var conductedTotalPoints = 0.0
         var totalPresent = 0
         var totalLate = 0
         var totalAbsent = 0
@@ -244,8 +323,8 @@ object AttendanceCalculator {
         val bySubject = linkedMapOf<String, MutableList<AttendanceRecord>>()
 
         for (record in conducted) {
-            totalAttendedPoints += effectiveEarnedPoints(record, usePoints)
-            totalConductedPoints += effectiveMaxPoints(record, usePoints)
+            conductedAttendedPoints += effectiveEarnedPoints(record, usePoints)
+            conductedTotalPoints += effectiveMaxPoints(record, usePoints)
 
             if (record.status == AttendanceStatus.PRESENT ||
                 (!usePoints && record.status == AttendanceStatus.LATE)
@@ -262,45 +341,66 @@ object AttendanceCalculator {
             bySubject.getOrPut(record.subject.trim()) { mutableListOf() }.add(record)
         }
 
-        val overallPct = if (totalConductedPoints > 0.0) {
-            (totalAttendedPoints / totalConductedPoints) * 100.0
+        val scopedCancelled = records.filter { rec ->
+            rec.status == AttendanceStatus.CANCELLED &&
+                (filterTimetableId.isNullOrEmpty() || rec.timetableId == filterTimetableId || rec.timetableId.isEmpty())
+        }
+        val cancelledBySubject = scopedCancelled.groupBy { it.subject.trim() }
+
+        val grantedCancelledRecords = scopedCancelled.filter { isCancelledRecordGranted(it, settings) }
+        val grantedCancelledClasses = grantedCancelledRecords.size
+        val grantedCancelledPoints = grantedCancelledRecords.sumOf { rec ->
+            if (usePoints) rec.points else 1.0
+        }
+
+        val effectiveAttendedPoints = conductedAttendedPoints + grantedCancelledPoints
+        val effectiveTotalPoints = conductedTotalPoints + grantedCancelledPoints
+
+        val overallPct = if (effectiveTotalPoints > 0.0) {
+            (effectiveAttendedPoints / effectiveTotalPoints) * 100.0
         } else {
             100.0
         }
 
         val minPred = computeThresholdPrediction(
-            attended = totalAttendedPoints,
-            conducted = totalConductedPoints,
+            attended = effectiveAttendedPoints,
+            conducted = effectiveTotalPoints,
             percentage = overallPct,
             thresholdPercent = settings.minAttendancePercent,
         )
         val goalPred = computeThresholdPrediction(
-            attended = totalAttendedPoints,
-            conducted = totalConductedPoints,
+            attended = effectiveAttendedPoints,
+            conducted = effectiveTotalPoints,
             percentage = overallPct,
             thresholdPercent = settings.goalAttendancePercent,
         )
 
-        val subjectStats = bySubject.entries
-            .map { (subject, subRecords) ->
-                buildSubjectStats(
-                    subject = subject,
-                    subRecords = subRecords,
-                    usePoints = usePoints,
-                    minPercent = settings.minAttendancePercent,
-                    goalPercent = settings.goalAttendancePercent,
-                )
-            }
-            .sortedBy { it.subject }
+        val grantedSubjects = grantedCancelledRecords.map { it.subject.trim() }.toSet()
+        val breakdownSubjects = (bySubject.keys + grantedSubjects).sorted()
+
+        val subjectStats = breakdownSubjects.map { subject ->
+            buildSubjectStats(
+                subject = subject,
+                subRecords = bySubject[subject].orEmpty(),
+                subCancelledRecords = cancelledBySubject[subject].orEmpty(),
+                settings = settings,
+                usePoints = usePoints,
+                minPercent = settings.minAttendancePercent,
+                goalPercent = settings.goalAttendancePercent,
+            )
+        }
 
         return AttendanceStatsSummary(
             overallPercentage = overallPct,
-            totalAttendedPoints = totalAttendedPoints,
-            totalConductedPoints = totalConductedPoints,
+            totalAttendedPoints = effectiveAttendedPoints,
+            totalConductedPoints = effectiveTotalPoints,
             totalPresent = totalPresent,
             totalLate = totalLate,
             totalAbsent = totalAbsent,
+            totalCancelled = scopedCancelled.size,
             totalConductedClasses = conducted.size,
+            grantedCancelledClasses = grantedCancelledClasses,
+            grantedCancelledPoints = grantedCancelledPoints,
             isBelowPar = minPred.isBelow,
             overallSafeSkips = minPred.safeSkips,
             overallNeededToRecover = minPred.classesNeeded,
@@ -356,7 +456,9 @@ object AttendanceCalculator {
                         absent++
                         maxPts += if (usePointsSystem) rec.points else 1.0
                     }
-                    AttendanceStatus.NOT_MARKED -> Unit
+                    AttendanceStatus.NOT_MARKED,
+                    AttendanceStatus.CANCELLED,
+                    -> Unit
                 }
             }
 
@@ -402,23 +504,176 @@ object AttendanceCalculator {
         usePointsSystem: Boolean = true,
         weekCount: Int = 20,
         referenceDate: LocalDate = LocalDate.now(),
+        settings: AppSettings? = null,
+        holidays: List<Holiday> = emptyList(),
+        cancelledRecords: List<AttendanceRecord> = emptyList(),
+        timetables: List<Timetable> = emptyList(),
     ): HeatmapGrid {
         require(weekCount > 0) { "weekCount must be positive" }
-        val summaries = buildHeatmapDailySummaries(records, usePointsSystem)
         val endWeekMonday = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val startMonday = endWeekMonday.minusWeeks((weekCount - 1).toLong())
+        return buildHeatmapGridRange(
+            startMonday = startMonday,
+            endWeekMonday = endWeekMonday,
+            weekCount = weekCount,
+            targetYear = null,
+            monthLabels = emptyList(),
+            records = records,
+            usePointsSystem = usePointsSystem,
+            referenceDate = referenceDate,
+            settings = settings,
+            holidays = holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = timetables,
+        )
+    }
+
+    /**
+     * Builds a full calendar year Activity Heatmap grid covering `Jan 1` through `Dec 31` of
+     * [year], aligned into Monday-to-Sunday columns with month start labels (`Jan`..`Dec`).
+     */
+    fun buildYearHeatmapGrid(
+        year: Int,
+        records: List<AttendanceRecord>,
+        usePointsSystem: Boolean = true,
+        referenceDate: LocalDate = LocalDate.now(),
+        settings: AppSettings? = null,
+        holidays: List<Holiday> = emptyList(),
+        cancelledRecords: List<AttendanceRecord> = emptyList(),
+        timetables: List<Timetable> = emptyList(),
+    ): HeatmapGrid {
+        val jan1 = LocalDate.of(year, 1, 1)
+        val dec31 = LocalDate.of(year, 12, 31)
+        val startMonday = jan1.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val endWeekMonday = dec31.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekCount = (ChronoUnit.DAYS.between(startMonday, endWeekMonday) / 7L).toInt() + 1
+        val monthLabels = (1..12).map { month ->
+            val firstOfMonth = LocalDate.of(year, month, 1)
+            val columnIndex = (ChronoUnit.DAYS.between(startMonday, firstOfMonth) / 7L).toInt()
+            val shortName = firstOfMonth.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+            columnIndex to shortName
+        }
+        return buildHeatmapGridRange(
+            startMonday = startMonday,
+            endWeekMonday = endWeekMonday,
+            weekCount = weekCount,
+            targetYear = year,
+            monthLabels = monthLabels,
+            records = records,
+            usePointsSystem = usePointsSystem,
+            referenceDate = referenceDate,
+            settings = settings,
+            holidays = holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = timetables,
+        )
+    }
+
+    private fun buildHeatmapGridRange(
+        startMonday: LocalDate,
+        endWeekMonday: LocalDate,
+        weekCount: Int,
+        targetYear: Int?,
+        monthLabels: List<Pair<Int, String>>,
+        records: List<AttendanceRecord>,
+        usePointsSystem: Boolean,
+        referenceDate: LocalDate,
+        settings: AppSettings?,
+        holidays: List<Holiday>,
+        cancelledRecords: List<AttendanceRecord>,
+        timetables: List<Timetable>,
+    ): HeatmapGrid {
+        val baseSummaries = buildHeatmapDailySummaries(records, usePointsSystem)
+        val combinedCancelled = (records + cancelledRecords)
+            .asSequence()
+            .filter { it.status == AttendanceStatus.CANCELLED }
+            .distinctBy { "${it.id}|${it.classSessionId}|${it.date}" }
+            .toList()
+        val cancelledByDateMap = combinedCancelled.groupBy { it.date }
+        val enrichedSummaries = linkedMapOf<String, HeatmapDaySummary>()
 
         val weeks = List(weekCount) { w ->
             List(7) { r ->
                 val date = startMonday.plusDays((w * 7 + r).toLong())
                 val key = HolidayPolicy.formatDate(date)
                 val isFuture = date.isAfter(referenceDate)
-                HeatmapCell(
-                    date = date,
-                    dateKey = key,
-                    isFuture = isFuture,
-                    summary = if (isFuture) null else summaries[key],
-                )
+                val isOutsideYear = targetYear != null && date.year != targetYear
+                if (isOutsideYear) {
+                    HeatmapCell(
+                        date = date,
+                        dateKey = key,
+                        isFuture = isFuture,
+                        summary = null,
+                        isOutsideYear = true,
+                    )
+                } else {
+                    val cancelledOnDate = cancelledByDateMap[key].orEmpty()
+                    val rawCancelledCount = cancelledOnDate.size
+                    val existing = baseSummaries[key]
+                    val grantedCancelled = if (settings != null && cancelledOnDate.isNotEmpty()) {
+                        cancelledOnDate.filter { isCancelledRecordGranted(it, settings) }
+                    } else {
+                        emptyList()
+                    }
+                    val grantedCount = grantedCancelled.size
+                    val grantedPoints = if (grantedCount > 0) {
+                        grantedCancelled.sumOf { rec -> if (usePointsSystem) rec.points else 1.0 }
+                    } else {
+                        0.0
+                    }
+                    val hasExplicitActivity = (existing != null && existing.totalConducted > 0) || rawCancelledCount > 0
+                    val checkHoliday = targetYear != null || !isFuture
+                    val isHoliday = checkHoliday && settings != null && HolidayPolicy.isHoliday(date, settings, holidays)
+                    val holidayName = if (isHoliday) {
+                        HolidayPolicy.getHolidayName(date, settings, holidays)
+                    } else {
+                        null
+                    }
+                    val isWeekly = isHoliday &&
+                        date.dayOfWeek.value in settings.weeklyHolidays &&
+                        holidays.none { it.date == key }
+
+                    if (isFuture && !hasExplicitActivity && !isHoliday) {
+                        HeatmapCell(
+                            date = date,
+                            dateKey = key,
+                            isFuture = true,
+                            summary = null,
+                        )
+                    } else {
+                        val heldTotal = existing?.totalConducted ?: 0
+                        val isPureCancelledGranted = heldTotal == 0 && grantedCount > 0
+                        val merged = if (existing != null || isHoliday || rawCancelledCount > 0) {
+                            val base = existing ?: HeatmapDaySummary(dateKey = key)
+                            base.copy(
+                                cancelledCount = rawCancelledCount,
+                                grantedCancelledCount = grantedCount,
+                                grantedCancelledPoints = grantedPoints,
+                                earnedPoints = base.earnedPoints + grantedPoints,
+                                maxPoints = base.maxPoints + grantedPoints,
+                                isHoliday = isHoliday,
+                                holidayName = holidayName,
+                                isWeeklyHoliday = isWeekly,
+                                isCancelledDayGranted = isPureCancelledGranted,
+                            )
+                        } else {
+                            null
+                        }
+                        if (merged != null) {
+                            enrichedSummaries[key] = merged
+                        }
+                        HeatmapCell(
+                            date = date,
+                            dateKey = key,
+                            isFuture = isFuture,
+                            summary = merged,
+                            isHoliday = isHoliday,
+                            holidayName = holidayName,
+                            isWeeklyHoliday = isWeekly,
+                            isCancelledDayGranted = isPureCancelledGranted,
+                        )
+                    }
+                }
             }
         }
 
@@ -427,13 +682,17 @@ object AttendanceCalculator {
             endWeekMonday = endWeekMonday,
             weekCount = weekCount,
             weeks = weeks,
-            dailySummaries = summaries,
+            dailySummaries = enrichedSummaries,
+            year = targetYear,
+            monthLabels = monthLabels,
         )
     }
 
     private fun buildSubjectStats(
         subject: String,
         subRecords: List<AttendanceRecord>,
+        subCancelledRecords: List<AttendanceRecord>,
+        settings: AppSettings,
         usePoints: Boolean,
         minPercent: Double,
         goalPercent: Double,
@@ -461,18 +720,27 @@ object AttendanceCalculator {
             }
         }
 
-        val subPct = if (subConducted > 0.0) (subAttended / subConducted) * 100.0 else 100.0
-        val minPred = computeThresholdPrediction(subAttended, subConducted, subPct, minPercent)
-        val goalPred = computeThresholdPrediction(subAttended, subConducted, subPct, goalPercent)
+        val grantedCancelled = subCancelledRecords.filter { isCancelledRecordGranted(it, settings) }
+        val grantedClasses = grantedCancelled.size
+        val grantedPoints = grantedCancelled.sumOf { rec -> if (usePoints) rec.points else 1.0 }
+        val effectiveAttended = subAttended + grantedPoints
+        val effectiveConducted = subConducted + grantedPoints
+
+        val subPct = if (effectiveConducted > 0.0) (effectiveAttended / effectiveConducted) * 100.0 else 100.0
+        val minPred = computeThresholdPrediction(effectiveAttended, effectiveConducted, subPct, minPercent)
+        val goalPred = computeThresholdPrediction(effectiveAttended, effectiveConducted, subPct, goalPercent)
 
         return SubjectAttendanceStats(
             subject = subject,
-            attendedPoints = subAttended,
-            conductedPoints = subConducted,
+            attendedPoints = effectiveAttended,
+            conductedPoints = effectiveConducted,
             totalConducted = subRecords.size,
             presentCount = presentCount,
             lateCount = lateCount,
             absentCount = absentCount,
+            cancelledCount = subCancelledRecords.size,
+            grantedCancelledClasses = grantedClasses,
+            grantedCancelledPoints = grantedPoints,
             percentage = subPct,
             isBelowPar = minPred.isBelow,
             safeSkips = minPred.safeSkips,
@@ -487,7 +755,10 @@ object AttendanceCalculator {
         if (usePoints) return record.earnedPoints
         return when (record.status) {
             AttendanceStatus.PRESENT, AttendanceStatus.LATE -> 1.0
-            AttendanceStatus.ABSENT, AttendanceStatus.NOT_MARKED -> 0.0
+            AttendanceStatus.ABSENT,
+            AttendanceStatus.NOT_MARKED,
+            AttendanceStatus.CANCELLED,
+            -> 0.0
         }
     }
 

@@ -30,6 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -173,8 +174,9 @@ fun AppAlertDialog(
 }
 
 /**
- * Standard AttendEase dropdown menu with automatic 1.dp `palette.border`, `palette.surface` fill,
- * and background blur activation whenever [expanded] is true.
+ * Standard AttendEase compact dropdown menu with crisp 1.dp high-contrast border and
+ * surface elevation across Light, Dark, AMOLED, and Monochrome themes. Compact anchored menus
+ * do not blur background content (only central modal dialogs register with [PopupBlurController]).
  */
 @Composable
 fun AppDropdownMenu(
@@ -186,11 +188,25 @@ fun AppDropdownMenu(
     scrollState: ScrollState = rememberScrollState(),
     properties: PopupProperties = PopupProperties(focusable = true),
     shape: Shape = RoundedCornerShape(14.dp),
+    blurBackground: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    RegisterPopupBlur(enabled = expanded)
+    if (blurBackground) {
+        RegisterPopupBlur(enabled = expanded)
+    }
     val palette = LocalAppPalette.current
     val resolvedModifier = if (anchorWidth != null) modifier.width(anchorWidth) else modifier
+    val containerColor = if (palette.amoledMode) palette.surfaceSubtle else palette.surface
+    val borderColor = if (palette.amoledMode) {
+        palette.dialogBorder
+    } else {
+        lerp(palette.dialogBorder, palette.textPrimary, if (palette.isDark) 0.16f else 0.14f)
+    }
+    val elevation = when {
+        palette.amoledMode || palette.disableTranslucency -> 0.dp
+        palette.monochromeMode -> 4.dp
+        else -> 10.dp
+    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -199,10 +215,10 @@ fun AppDropdownMenu(
         scrollState = scrollState,
         properties = properties,
         shape = shape,
-        containerColor = palette.surface,
+        containerColor = containerColor,
         tonalElevation = 0.dp,
-        shadowElevation = if (palette.amoledMode || palette.monochromeMode || palette.disableTranslucency) 0.dp else 8.dp,
-        border = BorderStroke(1.dp, palette.dialogBorder),
+        shadowElevation = elevation,
+        border = BorderStroke(1.dp, borderColor),
         content = content,
     )
 }

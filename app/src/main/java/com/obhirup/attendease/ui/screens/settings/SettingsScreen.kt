@@ -7,9 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.EventNote
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.RuleFolder
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.FilterBAndW
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,10 +23,11 @@ import com.obhirup.attendease.ui.theme.LocalAppPalette
 
 @Composable
 fun SettingsScreen(
+    onOpenAttendance: () -> Unit,
+    onOpenTimetable: () -> Unit,
     onOpenPersonalization: () -> Unit,
-    onOpenAttendanceSchedule: () -> Unit,
-    onOpenDataBackup: () -> Unit,
     onOpenFocus: () -> Unit,
+    onOpenBackupRestore: () -> Unit,
     onReportVerticalOverflow: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -40,28 +42,29 @@ fun SettingsScreen(
 
     val categories = listOf(
         SettingsMenuItem(
+            icon = Icons.Outlined.RuleFolder,
+            title = "Attendance",
+            onClick = onOpenAttendance,
+        ),
+        SettingsMenuItem(
+            icon = Icons.Outlined.Schedule,
+            title = "Timetable",
+            onClick = onOpenTimetable,
+        ),
+        SettingsMenuItem(
             icon = Icons.Outlined.Palette,
             title = "Personalization",
-            subtitle = "Theme mode, accent colors, app icon, and navigation bar",
             onClick = onOpenPersonalization,
-        ),
-        SettingsMenuItem(
-            icon = Icons.AutoMirrored.Outlined.EventNote,
-            title = "Attendance & Timetable",
-            subtitle = "Criteria & goals, subjects, teachers, holidays, and reminders",
-            onClick = onOpenAttendanceSchedule,
-        ),
-        SettingsMenuItem(
-            icon = Icons.Outlined.Storage,
-            title = "Data & Storage",
-            subtitle = "Local JSON backup & restore and managed timetables",
-            onClick = onOpenDataBackup,
         ),
         SettingsMenuItem(
             icon = Icons.Rounded.FilterBAndW,
             title = "Focus",
-            subtitle = "Animations, translucency, and distraction-free monochrome controls",
             onClick = onOpenFocus,
+        ),
+        SettingsMenuItem(
+            icon = Icons.Outlined.Backup,
+            title = "Backup & Restore",
+            onClick = onOpenBackupRestore,
         ),
     )
 

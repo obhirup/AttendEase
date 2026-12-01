@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +39,7 @@ import com.obhirup.attendease.ui.theme.LocalAppPalette
 data class SettingsMenuItem(
     val icon: ImageVector,
     val title: String,
-    val subtitle: String,
+    val subtitle: String? = null,
     val iconColor: Color? = null,
     val trailingBadge: String? = null,
     val onClick: () -> Unit,
@@ -74,10 +76,12 @@ private fun SettingsMenuTileCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = item.onClick,
         cornerRadius = 18.dp,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 42.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -94,27 +98,32 @@ private fun SettingsMenuTileCard(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            val hasSubtitle = !item.subtitle.isNullOrBlank()
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.5.sp,
+                        fontSize = if (hasSubtitle) 15.5.sp else 14.5.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     color = palette.textPrimary,
+                    maxLines = if (hasSubtitle) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = item.subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp,
-                    ),
-                    color = palette.textSecondary,
-                )
+                if (hasSubtitle) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = item.subtitle.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                        ),
+                        color = palette.textSecondary,
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             if (item.trailingBadge != null) {
                 val badgeShape = RoundedCornerShape(8.dp)
                 Box(
@@ -122,7 +131,7 @@ private fun SettingsMenuTileCard(
                         .clip(badgeShape)
                         .background(resolvedAccent.copy(alpha = 0.12f), badgeShape)
                         .border(1.dp, resolvedAccent.copy(alpha = 0.30f), badgeShape)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = item.trailingBadge,
@@ -132,9 +141,10 @@ private fun SettingsMenuTileCard(
                         ),
                         color = resolvedAccent,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(2.dp))
             }
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.ui.components.AppCard
@@ -54,6 +55,7 @@ fun AttendanceCriteriaScreen(
     onLateWeightChange: (Double) -> Unit,
     onToggleUsePointsSystem: (Boolean) -> Unit,
     onToggleShowBunkPredictor: (Boolean) -> Unit,
+    onToggleGrantOnCancelledDays: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -78,7 +80,7 @@ fun AttendanceCriteriaScreen(
             .nestedScroll(collapseBehavior.nestedScrollConnection),
     ) {
         GradientAppBar(
-            title = "Attendance Criteria & Goals",
+            title = "Criteria & Goals",
             onNavigateBack = onBack,
             collapseState = collapseBehavior.state,
         )
@@ -130,13 +132,8 @@ fun AttendanceCriteriaScreen(
                         inactiveTickColor = palette.border,
                     ),
                 )
-                Text(
-                    text = "Falling below this rate will trigger bold red alerts across the dashboard and subject breakdown.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = palette.textMuted,
-                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = palette.border)
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -177,14 +174,9 @@ fun AttendanceCriteriaScreen(
                         inactiveTickColor = palette.border,
                     ),
                 )
-                Text(
-                    text = "Your personal aspiration goal shown on the dashboard progress tracker.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = palette.textMuted,
-                )
 
                 if (settings.usePointsSystem) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = palette.border)
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -250,7 +242,11 @@ fun AttendanceCriteriaScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (!settings.usePointsSystem) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                } else {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
                 HorizontalDivider(color = palette.border)
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -267,9 +263,20 @@ fun AttendanceCriteriaScreen(
 
                 CriteriaSwitchRow(
                     title = "Bunk / Attendance Predictor",
-                    subtitle = "Predicts how many classes you can safely skip or must attend to recover",
+                    subtitle = "Shows classes to skip or attend",
                     checked = settings.showBunkPredictor,
                     onCheckedChange = onToggleShowBunkPredictor,
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = palette.border)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                CriteriaSwitchRow(
+                    title = "Grant Attendance on Cancelled Days",
+                    subtitle = null,
+                    checked = settings.grantAttendanceOnCancelledDays,
+                    onCheckedChange = onToggleGrantOnCancelledDays,
                 )
             }
         }
@@ -279,7 +286,7 @@ fun AttendanceCriteriaScreen(
 @Composable
 private fun CriteriaSwitchRow(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -300,12 +307,16 @@ private fun CriteriaSwitchRow(
                 ),
                 color = palette.textPrimary,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                color = palette.textMuted,
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Switch(

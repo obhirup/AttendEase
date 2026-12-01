@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -112,7 +114,7 @@ fun AttendanceHistoryScreen(
         val sorted = sortHistorySubjectNames(
             uiState.store.records
                 .asSequence()
-                .filter { it.isConducted }
+                .filter { it.isLogged }
                 .map { it.subject }
                 .toList(),
         )
@@ -323,6 +325,7 @@ fun AttendanceHistoryScreen(
                         add(AttendanceStatus.PRESENT)
                         if (usePoints) add(AttendanceStatus.LATE)
                         add(AttendanceStatus.ABSENT)
+                        add(AttendanceStatus.CANCELLED)
                     }
                     availableStatuses.forEach { status ->
                         val isSel = effectiveStatusFilter == status
@@ -379,25 +382,32 @@ fun AttendanceHistoryScreen(
     }
 
     editingPair?.let { (session, record) ->
+        val inheritedCancelledGrant = uiState.settings.cancelledDayOverrides[record.date]
+            ?: uiState.settings.grantAttendanceOnCancelledDays
         LogEditDialog(
             session = session,
             record = record,
             defaultLateWeight = uiState.settings.lateWeight,
             usePointsSystem = uiState.settings.usePointsSystem,
+            inheritedCancelledGrant = inheritedCancelledGrant,
             onDismiss = { editingPair = null },
             onDelete = {
                 onDeleteRecord(record.id)
                 editingPair = null
             },
-            onSave = { newStatus, newPoints, newLateWeight, newReason, newNote ->
+            onSave = { newStatus, newPoints, newLateWeight, newNote, grantOverride ->
                 onUpdateRecord(
                     record.copy(
                         status = newStatus,
                         points = newPoints,
                         lateWeight = newLateWeight,
-                        absenceReason = if (newStatus == AttendanceStatus.ABSENT) newReason else null,
                         note = newNote.trim(),
                         updatedAt = java.time.LocalDateTime.now().toString(),
+                        grantAttendanceOverride = if (newStatus == AttendanceStatus.CANCELLED) {
+                            grantOverride
+                        } else {
+                            null
+                        },
                     ),
                 )
                 editingPair = null
@@ -472,6 +482,7 @@ private fun HistoryStatusFilterChip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryListView(
     uiState: AttendEaseUiState,
@@ -574,13 +585,22 @@ private fun HistoryListView(
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                             color = palette.textSecondary,
                         )
+                        val isCancelledGranted = rec.status == AttendanceStatus.CANCELLED &&
+                            AttendanceCalculator.isCancelledRecordGranted(rec, uiState.settings)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             StatusBadge(status = displayStatus)
-                            if (usePoints) {
+                            if (isCancelledGranted) {
+                                HistoryTagPill(
+                                    text = "Granted",
+                                    color = palette.present,
+                                )
+                            }
+                            if (usePoints && rec.status != AttendanceStatus.CANCELLED) {
                                 Text(
                                     text = "- ${formatOneDecimalHistory(rec.earnedPoints)}/${formatWholeOrOneDecimalHistory(rec.points)}",
                                     style = MaterialTheme.typography.labelMedium.copy(
@@ -594,12 +614,6 @@ private fun HistoryListView(
                                 HistoryTagPill(
                                     text = "Holiday (Excluded)",
                                     color = palette.holiday,
-                                )
-                            }
-                            rec.absenceReason?.let { reason ->
-                                HistoryTagPill(
-                                    text = reason.label,
-                                    color = palette.absent,
                                 )
                             }
                         }
@@ -683,6 +697,16 @@ private fun HistoryHeatmapView(
                 (statusFilter == null || uiState.effectiveStatusForDisplay(rec) == statusFilter)
         }
     }
+    val cancelledRecords = remember(uiState.store.records, subjectFilter, statusFilter) {
+        if (statusFilter != null && statusFilter != AttendanceStatus.CANCELLED) {
+            emptyList()
+        } else {
+            uiState.store.records.filter { rec ->
+                rec.status == AttendanceStatus.CANCELLED &&
+                    (subjectFilter == AttendEaseUiState.FILTER_ALL_SUBJECTS || rec.subject == subjectFilter)
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -693,6 +717,10 @@ private fun HistoryHeatmapView(
         AttendanceHeatmap(
             records = effectiveRecords,
             usePointsSystem = uiState.settings.usePointsSystem,
+            settings = uiState.settings,
+            holidays = uiState.store.holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = uiState.store.timetables,
             onDateSelected = onSelectDate,
         )
         if (selectedDate != null) {
@@ -735,7 +763,7 @@ private fun HistoryCalendarView(
     val conductedRecordsByDate = remember(uiState.store.records) {
         uiState.store.records
             .asSequence()
-            .filter { it.isConducted }
+            .filter { it.isLogged }
             .groupBy { it.date }
     }
 
@@ -828,20 +856,30 @@ private fun HistoryCalendarView(
                             )
                             val isSelected = selectedDate == dayDate
 
+                            val activeRecords = dayRecords.filter { it.isConducted }
+                            val grantedCancelled = dayRecords.filter {
+                                AttendanceCalculator.isCancelledRecordGranted(it, uiState.settings)
+                            }
+                            val hasGrantedCancelled = grantedCancelled.isNotEmpty()
+                            val hasAbsent = activeRecords.any {
+                                uiState.effectiveStatusForDisplay(it) == AttendanceStatus.ABSENT
+                            }
+                            val hasPresentLike = hasGrantedCancelled || activeRecords.any {
+                                uiState.effectiveStatusForDisplay(it) == AttendanceStatus.PRESENT
+                            }
+                            val hasLate = activeRecords.any {
+                                uiState.effectiveStatusForDisplay(it) == AttendanceStatus.LATE
+                            }
                             val indicatorColor = when {
                                 isHoliday -> palette.holiday
-                                dayRecords.isNotEmpty() -> when {
-                                    dayRecords.all {
-                                        uiState.effectiveStatusForDisplay(it) == AttendanceStatus.PRESENT
-                                    } -> palette.present
-                                    dayRecords.any {
-                                        uiState.effectiveStatusForDisplay(it) == AttendanceStatus.ABSENT
-                                    } -> palette.absent
-                                    dayRecords.any {
-                                        uiState.effectiveStatusForDisplay(it) == AttendanceStatus.LATE
-                                    } -> palette.late
+                                activeRecords.isNotEmpty() || hasGrantedCancelled -> when {
+                                    hasAbsent && (hasPresentLike || hasLate) -> palette.late
+                                    hasAbsent -> palette.absent
+                                    hasLate -> palette.late
+                                    hasPresentLike -> palette.present
                                     else -> null
                                 }
+                                dayRecords.any { it.status == AttendanceStatus.CANCELLED } -> palette.textMuted
                                 else -> null
                             }
 
@@ -956,7 +994,7 @@ private fun SelectedDateLogsList(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (uiState.settings.usePointsSystem) {
+                        if (rec.status != AttendanceStatus.CANCELLED && uiState.settings.usePointsSystem) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Points: ${formatWholeOrOneDecimalHistory(rec.points)} • Earned: ${formatOneDecimalHistory(rec.earnedPoints)}",
@@ -966,8 +1004,17 @@ private fun SelectedDateLogsList(
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
+                    val isSelectedCancelledGranted = rec.status == AttendanceStatus.CANCELLED &&
+                        AttendanceCalculator.isCancelledRecordGranted(rec, uiState.settings)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StatusBadge(status = uiState.effectiveStatusForDisplay(rec))
+                        if (isSelectedCancelledGranted) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            HistoryTagPill(
+                                text = "Granted",
+                                color = palette.present,
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Outlined.Edit,

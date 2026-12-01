@@ -45,6 +45,7 @@ fun AttendanceProgressRing(
     size: Dp = 150.dp,
     strokeWidth: Dp = 10.dp,
     subtitle: String? = null,
+    subtitleUnit: String? = null,
 ) {
     val palette = LocalAppPalette.current
     val isBelowPar = percentage < minimumRequired
@@ -77,12 +78,12 @@ fun AttendanceProgressRing(
         val effectiveDiameter = minOf(maxWidth, maxHeight)
         val innerDiameter = (effectiveDiameter - strokeWidth * 2f).coerceAtLeast(36.dp)
         // Leave generous clear air inside the circular stroke so wide labels like "100.0%" never touch the arc
-        val safeTextMaxWidth = innerDiameter * 0.86f
-        val safeSubtitleMaxWidth = innerDiameter * 0.78f
-        val innerGap = if (effectiveDiameter < 130.dp) 2.dp else 4.dp
+        val safeTextMaxWidth = innerDiameter * 0.88f
+        val safeSubtitleMaxWidth = innerDiameter * 0.82f
+        val innerGap = if (effectiveDiameter < 130.dp) 1.5.dp else 4.dp
 
-        val basePctSp = (innerDiameter.value * 0.195f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 26f)
-        val baseSubSp = (innerDiameter.value * 0.105f / fontScale.coerceAtLeast(1f)).coerceIn(8.5f, 12.5f)
+        val basePctSp = (innerDiameter.value * 0.19f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 26f)
+        val baseSubSp = (innerDiameter.value * 0.10f / fontScale.coerceAtLeast(1f)).coerceIn(8.0f, 12.5f)
         var pctFontSp by remember(pctText, safeTextMaxWidth, fontScale) {
             mutableFloatStateOf(basePctSp)
         }
@@ -143,28 +144,46 @@ fun AttendanceProgressRing(
             )
             if (!subtitle.isNullOrEmpty()) {
                 Spacer(modifier = Modifier.height(innerGap))
+                val subtitleColor = when {
+                    isBelowPar -> palette.alert
+                    palette.isDark -> palette.textMuted
+                    else -> palette.textSecondary
+                }
                 Text(
                     text = subtitle,
                     modifier = Modifier.widthIn(max = safeSubtitleMaxWidth),
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Clip,
                     textAlign = TextAlign.Center,
                     onTextLayout = { result ->
-                        if (result.didOverflowWidth && subtitleFontSp > 8f) {
-                            subtitleFontSp = (subtitleFontSp - 0.5f).coerceAtLeast(8f)
+                        if ((result.didOverflowWidth || result.hasVisualOverflow) && subtitleFontSp > 7.5f) {
+                            subtitleFontSp = (subtitleFontSp - 0.5f).coerceAtLeast(7.5f)
                         }
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = subtitleFontSp.sp,
                         fontWeight = FontWeight.SemiBold,
+                        lineHeight = (subtitleFontSp + 1.5f).sp,
                     ),
-                    color = when {
-                        isBelowPar -> palette.alert
-                        palette.isDark -> palette.textMuted
-                        else -> palette.textSecondary
-                    },
+                    color = subtitleColor,
                 )
+                if (!subtitleUnit.isNullOrEmpty()) {
+                    Text(
+                        text = subtitleUnit,
+                        modifier = Modifier.widthIn(max = safeSubtitleMaxWidth),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (subtitleFontSp * 0.92f).coerceAtLeast(7.5f).sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = (subtitleFontSp + 1f).sp,
+                        ),
+                        color = subtitleColor,
+                    )
+                }
             }
         }
     }

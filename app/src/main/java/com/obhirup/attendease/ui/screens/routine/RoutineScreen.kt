@@ -49,7 +49,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -309,32 +308,6 @@ fun RoutineScreen(
                                         )
                                     }
                                 }
-                                HorizontalDivider(
-                                    thickness = 1.dp,
-                                    color = palette.border,
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Tune,
-                                            contentDescription = null,
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            text = "Manage Timetables",
-                                            color = palette.accent,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    },
-                                    onClick = {
-                                        timetableDropdownExpanded = false
-                                        onOpenManageTimetables()
-                                    },
-                                )
                             }
                         }
 

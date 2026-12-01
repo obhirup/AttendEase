@@ -59,12 +59,12 @@ import com.obhirup.attendease.ui.screens.settings.submenus.AppIconNavigationScre
 import com.obhirup.attendease.ui.screens.settings.submenus.AppearanceSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.ArchivedTimetablesScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.AttendanceCriteriaScreen
-import com.obhirup.attendease.ui.screens.settings.submenus.AttendanceScheduleSettingsScreen
-import com.obhirup.attendease.ui.screens.settings.submenus.DataBackupSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.AttendanceSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.FocusSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.HolidaysSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.NotificationsSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.PersonalizationSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.TimetableSettingsScreen
 import com.obhirup.attendease.ui.state.AppTab
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.state.AttendEaseViewModel
@@ -90,15 +90,15 @@ private data class BatchDeleteRequest(
 )
 
 private enum class SettingsOverlayRoute {
+    ATTENDANCE,
+    TIMETABLE,
     PERSONALIZATION,
     APPEARANCE,
     APP_ICON_NAVIGATION,
-    ATTENDANCE_SCHEDULE,
     ARCHIVED_TIMETABLES,
     ATTENDANCE_CRITERIA,
     HOLIDAYS,
-    NOTIFICATIONS,
-    DATA_BACKUP,
+    REMINDERS,
     FOCUS,
 }
 
@@ -106,6 +106,7 @@ private enum class SettingsOverlayRoute {
 fun HomeNavigationScreen(
     uiState: AttendEaseUiState,
     viewModel: AttendEaseViewModel,
+    notificationResetNonce: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -136,7 +137,25 @@ fun HomeNavigationScreen(
     var batchDeleteRequest by remember { mutableStateOf<BatchDeleteRequest?>(null) }
 
     val activeTab = uiState.activeTab
-    val canActiveTabScroll = tabScrollableMap[activeTab.index] ?: false
+    val autoHideNavBar = uiState.settings.autoHideNavBar
+    val canActiveTabScroll = autoHideNavBar && (tabScrollableMap[activeTab.index] ?: false)
+
+    LaunchedEffect(notificationResetNonce) {
+        if (notificationResetNonce > 0) {
+            showCalendarOverlay = false
+            showSubjectsTeachersOverlay = false
+            showHistoryOverlay = false
+            settingsBackStack = emptyList()
+            showBackupRestoreDialog = false
+            showManageTimetablesDialog = false
+            showClassDialog = false
+            editingSession = null
+            copyRequest = null
+            batchDeleteRequest = null
+            selectedRoutineSessionIds = emptySet()
+            scrollController.onTabChanged()
+        }
+    }
 
     LaunchedEffect(activeTab.index) {
         scrollController.onTabChanged()
@@ -175,9 +194,11 @@ fun HomeNavigationScreen(
         }
     }
 
-    val nestedScrollConnection = remember(activeTab.index) {
+    val nestedScrollConnection = remember(activeTab.index, autoHideNavBar) {
         scrollController.createNestedScrollConnection(
-            canScrollVertically = { tabScrollableMap[activeTab.index] ?: false },
+            canScrollVertically = {
+                autoHideNavBar && (tabScrollableMap[activeTab.index] ?: false)
+            },
         )
     }
     val backdropActive = !palette.disableTranslucency
@@ -191,7 +212,9 @@ fun HomeNavigationScreen(
         showSubjectsTeachersOverlay ||
         showHistoryOverlay ||
         settingsBackStack.isNotEmpty()
-    val showNavBar = scrollController.isVisible && !overlayOpen
+    val hideForSelection = activeTab == AppTab.ROUTINE && selectedRoutineSessionIds.isNotEmpty()
+    val navBarAllowed = !overlayOpen && !hideForSelection
+    val showNavBar = scrollController.isVisible && navBarAllowed
 
     Box(
         modifier = modifier
@@ -228,13 +251,17 @@ fun HomeNavigationScreen(
                         onReportVerticalOverflow = reportScrollable,
                         onSetAttendance = viewModel::setAttendance,
                         onDeleteRecord = viewModel::deleteAttendanceRecord,
+                        onMarkDayCancelled = viewModel::markDayCancelled,
+                        onUnmarkDayCancelled = viewModel::unmarkDayCancelled,
+                        onToggleCancelledDayGrant = viewModel::toggleCancelledDayGrantOverride,
+                        onToggleCancelledClassGrant = viewModel::setCancelledClassGrantOverride,
                         onToggleHolidayGrant = viewModel::toggleHolidayGrantOverride,
                         onSaveCustomHoliday = viewModel::saveCustomHoliday,
                         onRemoveCustomHoliday = viewModel::removeCustomHoliday,
                     )
                     AppTab.ROUTINE -> RoutineScreen(
                         uiState = uiState,
-                        isNavBarVisible = scrollController.isVisible,
+                        isNavBarVisible = showNavBar,
                         selectedSessionIds = selectedRoutineSessionIds,
                         onToggleSessionSelection = { id ->
                             selectedRoutineSessionIds = toggleSelection(selectedRoutineSessionIds, id)
@@ -330,17 +357,20 @@ fun HomeNavigationScreen(
                         onOpenHistory = { showHistoryOverlay = true },
                     )
                     AppTab.SETTINGS -> SettingsScreen(
+                        onOpenAttendance = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.ATTENDANCE)
+                        },
+                        onOpenTimetable = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.TIMETABLE)
+                        },
                         onOpenPersonalization = {
                             settingsBackStack = listOf(SettingsOverlayRoute.PERSONALIZATION)
                         },
-                        onOpenAttendanceSchedule = {
-                            settingsBackStack = listOf(SettingsOverlayRoute.ATTENDANCE_SCHEDULE)
-                        },
-                        onOpenDataBackup = {
-                            settingsBackStack = listOf(SettingsOverlayRoute.DATA_BACKUP)
-                        },
                         onOpenFocus = {
                             settingsBackStack = listOf(SettingsOverlayRoute.FOCUS)
+                        },
+                        onOpenBackupRestore = {
+                            showBackupRestoreDialog = true
                         },
                         onReportVerticalOverflow = reportScrollable,
                     )
@@ -349,7 +379,7 @@ fun HomeNavigationScreen(
             }
         }
 
-        if (!overlayOpen && !palette.disableTranslucency) {
+        if (navBarAllowed && !palette.disableTranslucency) {
             BottomNavProgressiveScrim(
                 hazeState = hazeState,
                 isNavBarVisible = scrollController.isVisible,
@@ -475,36 +505,53 @@ fun HomeNavigationScreen(
                 onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
                 onSelectAppIconColor = viewModel::setAppIconColor,
                 onToggleHideNavBarLabels = viewModel::setHideNavBarLabels,
+                onToggleAutoHideNavBar = viewModel::setAutoHideNavBar,
             )
         }
 
         AnimatedVisibility(
-            visible = SettingsOverlayRoute.ATTENDANCE_SCHEDULE in settingsBackStack,
+            visible = SettingsOverlayRoute.ATTENDANCE in settingsBackStack,
             enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
             exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
             modifier = Modifier.fillMaxSize(),
         ) {
-            AttendanceScheduleSettingsScreen(
-                archivedCount = uiState.archivedTimetables.size,
-                defaultClassDurationMinutes = uiState.settings.defaultClassDurationMinutes,
+            AttendanceSettingsScreen(
                 onBack = {
                     settingsBackStack = settingsBackStack.filterNot {
-                        it == SettingsOverlayRoute.ATTENDANCE_SCHEDULE
+                        it == SettingsOverlayRoute.ATTENDANCE
                     }
                 },
                 onOpenCriteria = {
                     settingsBackStack = settingsBackStack + SettingsOverlayRoute.ATTENDANCE_CRITERIA
                 },
-                onOpenSubjectsTeachers = { showSubjectsTeachersOverlay = true },
-                onOpenArchivedTimetables = {
-                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.ARCHIVED_TIMETABLES
-                },
                 onOpenHolidays = {
                     settingsBackStack = settingsBackStack + SettingsOverlayRoute.HOLIDAYS
                 },
-                onOpenNotifications = {
-                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.NOTIFICATIONS
+                onOpenReminders = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.REMINDERS
                 },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = SettingsOverlayRoute.TIMETABLE in settingsBackStack,
+            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
+            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            TimetableSettingsScreen(
+                archivedCount = uiState.archivedTimetables.size,
+                defaultClassDurationMinutes = uiState.settings.defaultClassDurationMinutes,
+                onBack = {
+                    settingsBackStack = settingsBackStack.filterNot {
+                        it == SettingsOverlayRoute.TIMETABLE
+                    }
+                },
+                onOpenManageTimetables = { showManageTimetablesDialog = true },
+                onOpenArchivedTimetables = {
+                    settingsBackStack = settingsBackStack + SettingsOverlayRoute.ARCHIVED_TIMETABLES
+                },
+                onOpenSubjectsTeachers = { showSubjectsTeachersOverlay = true },
                 onSetDefaultClassDurationMinutes = viewModel::setDefaultClassDurationMinutes,
             )
         }
@@ -537,6 +584,7 @@ fun HomeNavigationScreen(
                 onLateWeightChange = viewModel::setLateWeight,
                 onToggleUsePointsSystem = viewModel::setUsePointsSystem,
                 onToggleShowBunkPredictor = viewModel::setShowBunkPredictor,
+                onToggleGrantOnCancelledDays = viewModel::setGrantAttendanceOnCancelledDays,
             )
         }
 
@@ -557,7 +605,7 @@ fun HomeNavigationScreen(
         }
 
         AnimatedVisibility(
-            visible = SettingsOverlayRoute.NOTIFICATIONS in settingsBackStack,
+            visible = SettingsOverlayRoute.REMINDERS in settingsBackStack,
             enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
             exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
             modifier = Modifier.fillMaxSize(),
@@ -574,23 +622,6 @@ fun HomeNavigationScreen(
                 onSetPauseRemindersOnHolidays = viewModel::setPauseRemindersOnHolidays,
                 onMarkPermissionRequested = viewModel::markNotificationPermissionRequested,
                 onResyncReminders = viewModel::resyncReminders,
-            )
-        }
-
-        AnimatedVisibility(
-            visible = SettingsOverlayRoute.DATA_BACKUP in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            DataBackupSettingsScreen(
-                onBack = {
-                    settingsBackStack = settingsBackStack.filterNot {
-                        it == SettingsOverlayRoute.DATA_BACKUP
-                    }
-                },
-                onOpenBackupRestoreDialog = { showBackupRestoreDialog = true },
-                onOpenManageSchedules = { showManageTimetablesDialog = true },
             )
         }
 

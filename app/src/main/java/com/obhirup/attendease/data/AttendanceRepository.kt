@@ -2,7 +2,6 @@ package com.obhirup.attendease.data
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
-import com.obhirup.attendease.data.model.AbsenceReason
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.ClassSession
@@ -304,13 +303,17 @@ class AttendanceRepository(
         status: AttendanceStatus,
         points: Double? = null,
         lateWeight: Double? = null,
-        absenceReason: AbsenceReason? = null,
         note: String? = null,
+        grantAttendanceOverride: Boolean? = null,
     ) {
         val dateStr = HolidayPolicy.formatDate(date)
         val resolvedPoints = points ?: session.defaultPoints
         val resolvedLateWeight = lateWeight ?: 0.5
-        val resolvedReason = if (status == AttendanceStatus.ABSENT) absenceReason else null
+        val resolvedGrantOverride = if (status == AttendanceStatus.CANCELLED) {
+            grantAttendanceOverride
+        } else {
+            null
+        }
 
         mutateUnit { current ->
             val idx = current.records.indexOfFirst {
@@ -323,9 +326,9 @@ class AttendanceRepository(
                     status = status,
                     points = resolvedPoints,
                     lateWeight = resolvedLateWeight,
-                    absenceReason = resolvedReason,
                     note = note ?: existing.note,
                     updatedAt = nowIso(),
+                    grantAttendanceOverride = resolvedGrantOverride,
                 )
             } else {
                 updatedRecords.add(
@@ -338,9 +341,9 @@ class AttendanceRepository(
                         status = status,
                         points = resolvedPoints,
                         lateWeight = resolvedLateWeight,
-                        absenceReason = resolvedReason,
                         note = note ?: "",
                         updatedAt = nowIso(),
+                        grantAttendanceOverride = resolvedGrantOverride,
                     ),
                 )
             }
@@ -349,11 +352,16 @@ class AttendanceRepository(
     }
 
     suspend fun updateRecord(updated: AttendanceRecord) {
+        val sanitized = if (updated.status == AttendanceStatus.CANCELLED) {
+            updated
+        } else {
+            updated.copy(grantAttendanceOverride = null)
+        }
         mutateUnit { current ->
-            val idx = current.records.indexOfFirst { it.id == updated.id }
+            val idx = current.records.indexOfFirst { it.id == sanitized.id }
             if (idx == -1) return@mutateUnit current
             val next = current.records.toMutableList()
-            next[idx] = updated.copy(updatedAt = nowIso())
+            next[idx] = sanitized.copy(updatedAt = nowIso())
             current.copy(records = next)
         }
     }
@@ -361,6 +369,147 @@ class AttendanceRepository(
     suspend fun deleteRecord(recordId: String) {
         mutateUnit { current ->
             current.copy(records = current.records.filterNot { it.id == recordId })
+        }
+    }
+
+    /**
+     * Sets a per-class attendance grant override on an existing `CANCELLED` record for
+     * ([classSessionId], [date]) without altering other classes on that day.
+     */
+    suspend fun setCancelledClassGrantOverride(
+        date: LocalDate,
+        classSessionId: String,
+        granted: Boolean,
+    ) {
+        val dateStr = HolidayPolicy.formatDate(date)
+        mutateUnit { current ->
+            var changed = false
+            val timestamp = nowIso()
+            val updatedRecords = current.records.map { record ->
+                if (record.date == dateStr &&
+                    record.classSessionId == classSessionId &&
+                    record.status == AttendanceStatus.CANCELLED
+                ) {
+                    changed = true
+                    record.copy(
+                        grantAttendanceOverride = granted,
+                        updatedAt = timestamp,
+                    )
+                } else {
+                    record
+                }
+            }
+            if (changed) current.copy(records = updatedRecords) else current
+        }
+    }
+
+    /**
+     * Clears any per-class cancelled grant overrides on [date] so a whole-day toggle controls
+     * every cancelled class on that day uniformly.
+     */
+    suspend fun clearCancelledClassOverridesForDate(date: LocalDate) {
+        val dateStr = HolidayPolicy.formatDate(date)
+        mutateUnit { current ->
+            var changed = false
+            val timestamp = nowIso()
+            val updatedRecords = current.records.map { record ->
+                if (record.date == dateStr &&
+                    record.status == AttendanceStatus.CANCELLED &&
+                    record.grantAttendanceOverride != null
+                ) {
+                    changed = true
+                    record.copy(
+                        grantAttendanceOverride = null,
+                        updatedAt = timestamp,
+                    )
+                } else {
+                    record
+                }
+            }
+            if (changed) current.copy(records = updatedRecords) else current
+        }
+    }
+
+    /**
+     * Atomically marks every scheduled session on [date] as [AttendanceStatus.CANCELLED]
+     * in a single repository write.
+     */
+    suspend fun markDayCancelled(
+        timetableId: String,
+        sessions: List<ClassSession>,
+        date: LocalDate,
+        defaultLateWeight: Double = 0.5,
+    ) {
+        if (sessions.isEmpty()) return
+        val dateStr = HolidayPolicy.formatDate(date)
+        mutateUnit { current ->
+            val updatedRecords = current.records.toMutableList()
+            val timestamp = nowIso()
+            for (session in sessions) {
+                val idx = updatedRecords.indexOfFirst {
+                    it.classSessionId == session.id && it.date == dateStr
+                }
+                if (idx != -1) {
+                    val existing = updatedRecords[idx]
+                    updatedRecords[idx] = existing.copy(
+                        status = AttendanceStatus.CANCELLED,
+                        grantAttendanceOverride = null,
+                        updatedAt = timestamp,
+                    )
+                } else {
+                    updatedRecords.add(
+                        AttendanceRecord(
+                            id = nextId("rec"),
+                            timetableId = timetableId,
+                            classSessionId = session.id,
+                            date = dateStr,
+                            subject = session.subject,
+                            status = AttendanceStatus.CANCELLED,
+                            points = session.defaultPoints,
+                            lateWeight = defaultLateWeight,
+                            note = "",
+                            updatedAt = timestamp,
+                            grantAttendanceOverride = null,
+                        ),
+                    )
+                }
+            }
+            current.copy(records = updatedRecords)
+        }
+    }
+
+    /**
+     * Atomically clears [AttendanceStatus.CANCELLED] records for [sessions] on [date],
+     * preserving non-empty user notes by resetting status to [AttendanceStatus.NOT_MARKED].
+     */
+    suspend fun unmarkDayCancelled(
+        sessions: List<ClassSession>,
+        date: LocalDate,
+    ) {
+        if (sessions.isEmpty()) return
+        val dateStr = HolidayPolicy.formatDate(date)
+        val targetSessionIds = sessions.mapTo(hashSetOf()) { it.id }
+        mutateUnit { current ->
+            val timestamp = nowIso()
+            val updatedRecords = current.records.mapNotNull { record ->
+                if (record.date == dateStr &&
+                    record.classSessionId in targetSessionIds &&
+                    record.status == AttendanceStatus.CANCELLED
+                ) {
+                    if (record.note.isBlank()) {
+                        null
+                    } else {
+                        record.copy(
+                            status = AttendanceStatus.NOT_MARKED,
+                            grantAttendanceOverride = null,
+                            updatedAt = timestamp,
+                        )
+                    }
+                } else {
+                    record
+                }
+            }
+            current.copy(records = updatedRecords)
         }
     }
 

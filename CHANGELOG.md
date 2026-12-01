@@ -5,6 +5,27 @@ All notable changes to AttendEase are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.6-beta] - 2026-12-01
+
+### Added
+- Individual class and whole-day **Cancelled** attendance status across Daily Attendance, Log Editor, and History, with automatic exclusion from Class Start Reminders and Missed Attendance Prompts.
+- Attendance granting for cancelled classes: global **Grant Attendance on Cancelled Days** toggle (**Settings -> Attendance -> Criteria & Goals**), per-day **Grant Attendance** toggle on the **Day Cancelled** banner, and per-class **Grant Attendance** toggle for mixed days and individual classes.
+- **Cancelled** stat tile in a symmetric 2x2 Dashboard **Overall Attendance** grid (`Conducted`, `Present`, `Absent`, `Cancelled`) keeping raw held and cancelled counts truthful while crediting granted cancelled classes in attendance percentage, progress ring, subject breakdown, and Bunk Predictor.
+- Full-year (`Jan 1 - Dec 31`) Activity Heatmap with month headers, compact year pill, current-week auto-scroll, smooth pull-past-edge year switching, and theme-colored Holiday markers across the displayed year.
+- **Auto-Hide Navigation Bar** toggle under **Settings -> Personalization -> App Icon & Navigation** (disabled by default so the navigation bar stays visible unless enabled).
+- Direct notification tap routing to the **Daily Attendance** tab on both cold start and warm app resume.
+
+### Changed
+- Reorganized Settings into a streamlined 5-card root (**Attendance**, **Timetable**, **Personalization**, **Focus**, **Backup & Restore**), splitting **Attendance** (**Criteria & Goals**, **Holidays**, **Reminders**) and **Timetable** (**Manage Timetables**, **Archived Timetables**, **Subjects & Teachers**, **Default Class Duration**).
+- Decluttered Settings, Focus, and dialog screens by removing redundant explanatory subtitles, renaming **Notifications & Reminders** to **Reminders**, collapsing **Custom & Public Holidays** by default, and reorganizing reminder presets into a symmetric 2x2 grid.
+- Applied selective popup blur: retained background blur for central modal dialogs and removed background blur from compact anchored dropdowns and overflow menus while boosting surface and border contrast.
+- Removed **Manage Timetables** from the Timetable selector dropdown and removed Absence Reason from active UI while retaining backward-compatible JSON backup import for `v0.2.0-beta` through `v0.3.5-beta`.
+
+### Fixed
+- Fixed vertically squished **Update** button in the **Edit or Remove Holiday** dialog and hardened multi-action dialog footers against narrow-width wrapping.
+- Fixed Dashboard progress ring label truncation and removed the redundant red predictor warning below the goal bar.
+- Fixed single-line preset row and duplicate range wording in the **Default Class Duration** dialog, and resolved title cutoff on **Default Class Duration** and **Custom & Public Holidays**.
+
 ## [0.3.5-beta] - 2026-11-30
 
 ### Added
@@ -52,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial beta release built with Flutter (`provider`, `shared_preferences`, `intl`).
 - Daily attendance tracking (Present / Late / Absent with custom late weighting and holidays), multi-timetable management with archiving, dashboard analytics with bunk predictor and goal tracker, 20-week heatmap, selectable light/dark/AMOLED accent themes, class reminders, and local JSON backup/restore.
 
+[0.3.6-beta]: https://github.com/obhirup/AttendEase/compare/v0.3.5-beta...v0.3.6-beta
 [0.3.5-beta]: https://github.com/obhirup/AttendEase/compare/v0.3.0-beta...v0.3.5-beta
 [0.3.0-beta]: https://github.com/obhirup/AttendEase/compare/v0.2.0-beta...v0.3.0-beta
 [0.2.0-beta]: https://github.com/obhirup/AttendEase/releases/tag/v0.2.0-beta

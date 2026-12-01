@@ -1,6 +1,7 @@
 package com.obhirup.attendease
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -16,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,16 +30,37 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.obhirup.attendease.data.model.ThemeOption
+import com.obhirup.attendease.notifications.NotificationScheduler
 import com.obhirup.attendease.ui.components.LocalPopupBlurController
 import com.obhirup.attendease.ui.components.PopupBlurContainer
 import com.obhirup.attendease.ui.components.PopupBlurController
 import com.obhirup.attendease.ui.navigation.HomeNavigationScreen
+import com.obhirup.attendease.ui.state.AppTab
 import com.obhirup.attendease.ui.state.AttendEaseViewModel
 import com.obhirup.attendease.ui.theme.AttendEaseTheme
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingNotificationTab by mutableStateOf<AppTab?>(null)
+    private var pendingNotificationNonce by mutableIntStateOf(0)
+
+    private fun handleNotificationIntent(incoming: Intent?) {
+        val requestedTab = NotificationScheduler.consumeRequestedTab(incoming) ?: return
+        pendingNotificationTab = requestedTab
+        pendingNotificationNonce += 1
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            handleNotificationIntent(intent)
+        }
         enableEdgeToEdge()
         setContent {
             val app = application as AttendEaseApp
@@ -47,6 +70,16 @@ class MainActivity : ComponentActivity() {
             val hasRequestedNotifPermission by attendEaseViewModel
                 .hasRequestedNotificationPermission
                 .collectAsStateWithLifecycle()
+
+            var notificationResetNonce by remember { mutableIntStateOf(0) }
+            LaunchedEffect(pendingNotificationNonce) {
+                val targetTab = pendingNotificationTab
+                if (pendingNotificationNonce > 0 && targetTab != null) {
+                    attendEaseViewModel.selectTab(targetTab)
+                    notificationResetNonce += 1
+                    pendingNotificationTab = null
+                }
+            }
 
             val context = LocalContext.current
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -123,6 +156,7 @@ class MainActivity : ComponentActivity() {
                         HomeNavigationScreen(
                             uiState = uiState,
                             viewModel = attendEaseViewModel,
+                            notificationResetNonce = notificationResetNonce,
                         )
                     }
                 }

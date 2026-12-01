@@ -3,7 +3,6 @@ package com.obhirup.attendease
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.obhirup.attendease.data.AttendanceRepository
 import com.obhirup.attendease.data.SettingsRepository
-import com.obhirup.attendease.data.model.AbsenceReason
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.ClassSession
@@ -107,11 +106,10 @@ class AttendanceAndDashboardTest {
         assertEquals(2.0, rec.points, 0.001)
         assertEquals(2.0, rec.earnedPoints, 0.001)
 
-        // Update record to ABSENT with reason + note
+        // Update record to ABSENT with note
         val updatedRec = rec.copy(
             status = AttendanceStatus.ABSENT,
             points = 3.0,
-            absenceReason = AbsenceReason.MEDICAL,
             note = "Fever",
         )
         vm.updateAttendanceRecord(updatedRec)
@@ -122,7 +120,6 @@ class AttendanceAndDashboardTest {
         rec = daily.recordsBySessionId[session.id]!!
         assertEquals(AttendanceStatus.ABSENT, rec.status)
         assertEquals(3.0, rec.points, 0.001)
-        assertEquals(AbsenceReason.MEDICAL, rec.absenceReason)
         assertEquals("Fever", rec.note)
 
         // Clear / delete record -> reverts to NOT_MARKED placeholder in daily state
@@ -183,7 +180,7 @@ class AttendanceAndDashboardTest {
 
         vm.setAttendance(tt.id, math, d1, AttendanceStatus.PRESENT, points = 2.0)
         vm.setAttendance(tt.id, math, d2, AttendanceStatus.LATE, points = 2.0, lateWeight = 0.5)
-        vm.setAttendance(tt.id, os, d3, AttendanceStatus.ABSENT, points = 1.0, absenceReason = AbsenceReason.PERSONAL)
+        vm.setAttendance(tt.id, os, d3, AttendanceStatus.ABSENT, points = 1.0)
 
         // With points enabled: LATE stays LATE and filter(LATE) returns 1 item
         assertTrue(vm.uiState.value.settings.usePointsSystem)
@@ -283,4 +280,137 @@ class AttendanceAndDashboardTest {
         assertNotNull(tuesdayNoPointsSummary)
         assertEquals("P: 1  A: 1", tuesdayNoPointsSummary!!.formatSummary(usePointsSystem = false))
     }
+
+    @Test
+    fun `markDayCancelled and unmarkDayCancelled atomically update all classes and history filters`() =
+        runTest(testDispatcher) {
+            val vm = createViewModel(backgroundScope)
+            vm.createTimetable("Sem 6")
+            val tt = vm.uiState.value.activeTimetable!!
+
+            val monday = LocalDate.of(2026, 3, 2)
+            val s1 = ClassSession(id = "s_1", subject = "DSA", dayOfWeek = 1, startHour = 9, endHour = 10, defaultPoints = 2.0)
+            val s2 = ClassSession(id = "s_2", subject = "DBMS", dayOfWeek = 1, startHour = 10, endHour = 11, defaultPoints = 1.0)
+            vm.addClassSession(s1)
+            vm.addClassSession(s2)
+
+            // Give s1 an existing note and PRESENT status first
+            vm.setAttendance(tt.id, s1, monday, AttendanceStatus.PRESENT, points = 2.0, note = "Room shifted")
+            assertEquals(1, vm.uiState.value.dashboardStateFor(tt.id, monday).stats.totalConductedClasses)
+
+            // Mark entire day cancelled atomically
+            val sessions = vm.uiState.value.dailyStateFor(monday).sessions
+            vm.markDayCancelled(tt.id, sessions, monday)
+
+            val cancelledDaily = vm.uiState.value.dailyStateFor(monday)
+            assertTrue(cancelledDaily.allSessionsCancelled)
+            assertTrue(cancelledDaily.hasAnyCancelledSession)
+            assertEquals(AttendanceStatus.CANCELLED, cancelledDaily.recordsBySessionId[s1.id]?.status)
+            assertEquals(AttendanceStatus.CANCELLED, cancelledDaily.recordsBySessionId[s2.id]?.status)
+            assertEquals("Room shifted", cancelledDaily.recordsBySessionId[s1.id]?.note)
+
+            // Stats exclude cancelled classes while tracking totalCancelled = 2
+            val dashStats = vm.uiState.value.dashboardStateFor(tt.id, monday).stats
+            assertEquals(0, dashStats.totalConductedClasses)
+            assertEquals(0, dashStats.totalPresent)
+            assertEquals(0, dashStats.totalAbsent)
+            assertEquals(2, dashStats.totalCancelled)
+            assertEquals(100.0, dashStats.overallPercentage, 0.01)
+
+            // History filter surfaces CANCELLED logs
+            val cancelledHistory = vm.uiState.value.filteredHistoryRecords(statusFilter = AttendanceStatus.CANCELLED)
+            assertEquals(2, cancelledHistory.size)
+
+            // Unmark/restore day atomically: s2 (no note) removed; s1 (has note) becomes NOT_MARKED preserving note
+            vm.unmarkDayCancelled(sessions, monday)
+            val restoredDaily = vm.uiState.value.dailyStateFor(monday)
+            assertFalse(restoredDaily.allSessionsCancelled)
+            assertFalse(restoredDaily.hasAnyCancelledSession)
+            assertEquals(AttendanceStatus.NOT_MARKED, restoredDaily.recordsBySessionId[s1.id]?.status)
+            assertEquals("Room shifted", restoredDaily.recordsBySessionId[s1.id]?.note)
+            assertEquals(AttendanceStatus.NOT_MARKED, restoredDaily.recordsBySessionId[s2.id]?.status)
+            assertEquals(1, vm.uiState.value.store.records.size)
+            assertEquals(0, vm.uiState.value.dashboardStateFor(tt.id, monday).stats.totalCancelled)
+        }
+
+    @Test
+    fun `toggleCancelledDayGrantOverride grants attendance and unmarkDayCancelled clears override`() =
+        runTest(testDispatcher) {
+            val vm = createViewModel(backgroundScope)
+            vm.createTimetable("Sem 6")
+            val tt = vm.uiState.value.activeTimetable!!
+
+            val monday = LocalDate.of(2026, 3, 2)
+            val s1 = ClassSession(id = "s_g1", subject = "DSA", dayOfWeek = 1, startHour = 9, endHour = 10, defaultPoints = 2.0)
+            val s2 = ClassSession(id = "s_g2", subject = "DBMS", dayOfWeek = 1, startHour = 10, endHour = 11, defaultPoints = 1.0)
+            vm.addClassSession(s1)
+            vm.addClassSession(s2)
+
+            val sessions = vm.uiState.value.dailyStateFor(monday).sessions
+            vm.markDayCancelled(tt.id, sessions, monday)
+            assertFalse(vm.uiState.value.dailyStateFor(monday).grantCancelledDayAttendance)
+            assertEquals(0, vm.uiState.value.dashboardStateFor(tt.id, monday).stats.totalConductedClasses)
+
+            // Enable per-day grant override on the cancelled day -> preserves raw Conducted=0/Cancelled=2 while crediting effective totals
+            vm.toggleCancelledDayGrantOverride(monday, true)
+            assertTrue(vm.uiState.value.dailyStateFor(monday).grantCancelledDayAttendance)
+            assertEquals(true, vm.uiState.value.settings.cancelledDayOverrides["2026-03-02"])
+            val grantedStats = vm.uiState.value.dashboardStateFor(tt.id, monday).stats
+            assertEquals(0, grantedStats.totalConductedClasses)
+            assertEquals(0, grantedStats.totalPresent)
+            assertEquals(0, grantedStats.totalAbsent)
+            assertEquals(2, grantedStats.totalCancelled)
+            assertEquals(2, grantedStats.grantedCancelledClasses)
+            assertEquals(2, grantedStats.effectiveTotalClasses)
+            assertEquals(3.0, grantedStats.effectiveAttended, 0.001)
+
+            // Year heatmap immediately reflects granted cancelled day
+            val yearGridGranted = vm.uiState.value.yearHeatmapGridFor(
+                year = monday.year,
+                requestedFilterId = tt.id,
+                referenceDate = monday.minusDays(1), // Even when monday is "tomorrow"
+            )
+            val mondayCell = yearGridGranted.weeks.flatten().first { !it.isOutsideYear && it.dateKey == "2026-03-02" }
+            assertTrue(mondayCell.isCancelledDayGranted)
+            assertEquals(0, mondayCell.summary?.presentCount)
+            assertEquals(2, mondayCell.summary?.grantedCancelledCount)
+            assertEquals("Cancelled day (Attendance granted)", mondayCell.summary?.formatSummary(true))
+
+            // Per-class toggle: exclude s1 while leaving s2 granted
+            vm.setCancelledClassGrantOverride(monday, s1.id, false)
+            assertFalse(vm.uiState.value.dailyStateFor(monday).grantCancelledDayAttendance)
+            assertEquals(false, vm.uiState.value.dailyStateFor(monday).recordsBySessionId[s1.id]?.grantAttendanceOverride)
+            val partialStats = vm.uiState.value.dashboardStateFor(tt.id, monday).stats
+            assertEquals(1, partialStats.grantedCancelledClasses)
+            assertEquals(1.0, partialStats.effectiveAttended, 0.001)
+            assertEquals(2, partialStats.totalCancelled)
+
+            // Re-toggling day grant clears per-class overrides and grants both classes uniformly
+            vm.toggleCancelledDayGrantOverride(monday, true)
+            assertTrue(vm.uiState.value.dailyStateFor(monday).grantCancelledDayAttendance)
+            assertEquals(null, vm.uiState.value.dailyStateFor(monday).recordsBySessionId[s1.id]?.grantAttendanceOverride)
+            assertEquals(2, vm.uiState.value.dashboardStateFor(tt.id, monday).stats.grantedCancelledClasses)
+
+            // Changing s1 from CANCELLED to PRESENT clears any stale grantAttendanceOverride
+            vm.setCancelledClassGrantOverride(monday, s1.id, false)
+            vm.setAttendance(tt.id, s1, monday, AttendanceStatus.PRESENT)
+            assertEquals(null, vm.uiState.value.dailyStateFor(monday).recordsBySessionId[s1.id]?.grantAttendanceOverride)
+            vm.markDayCancelled(tt.id, sessions, monday)
+
+            // Toggle off again -> moves back cleanly while preserving totalCancelled = 2
+            vm.toggleCancelledDayGrantOverride(monday, false)
+            assertFalse(vm.uiState.value.dailyStateFor(monday).grantCancelledDayAttendance)
+            val ungrantedStats = vm.uiState.value.dashboardStateFor(tt.id, monday).stats
+            assertEquals(0, ungrantedStats.totalConductedClasses)
+            assertEquals(0, ungrantedStats.totalPresent)
+            assertEquals(0, ungrantedStats.grantedCancelledClasses)
+            assertEquals(2, ungrantedStats.totalCancelled)
+
+            // Re-enable then restore day -> override must be cleared
+            vm.toggleCancelledDayGrantOverride(monday, true)
+            assertTrue(vm.uiState.value.settings.cancelledDayOverrides.containsKey("2026-03-02"))
+            vm.unmarkDayCancelled(sessions, monday)
+            assertFalse(vm.uiState.value.settings.cancelledDayOverrides.containsKey("2026-03-02"))
+            assertFalse(vm.uiState.value.dailyStateFor(monday).allSessionsCancelled)
+        }
 }

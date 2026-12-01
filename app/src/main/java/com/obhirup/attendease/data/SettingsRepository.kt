@@ -122,8 +122,26 @@ class SettingsRepository(
         }
     }
 
+    suspend fun setGrantAttendanceOnCancelledDays(grant: Boolean) =
+        updateSettings { it.copy(grantAttendanceOnCancelledDays = grant) }
+
+    suspend fun setCancelledDayOverride(dateStr: String, grant: Boolean?) {
+        updateSettings { current ->
+            val updated = current.cancelledDayOverrides.toMutableMap()
+            if (grant == null) {
+                updated.remove(dateStr)
+            } else {
+                updated[dateStr] = grant
+            }
+            current.copy(cancelledDayOverrides = updated)
+        }
+    }
+
     suspend fun setHideNavBarLabels(hide: Boolean) =
         updateSettings { it.copy(hideNavBarLabels = hide) }
+
+    suspend fun setAutoHideNavBar(enabled: Boolean) =
+        updateSettings { it.copy(autoHideNavBar = enabled) }
 
     suspend fun setUsePointsSystem(usePoints: Boolean) =
         updateSettings { it.copy(usePointsSystem = usePoints) }
@@ -182,6 +200,14 @@ class SettingsRepository(
             emptyMap()
         }
 
+        val cancelledOverridesRaw = prefs[KEY_CANCELLED_DAY_OVERRIDES]
+        val cancelledOverrides = if (!cancelledOverridesRaw.isNullOrBlank()) {
+            runCatching { json.decodeFromString(overridesSerializer, cancelledOverridesRaw) }
+                .getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
+
         val legacyFocusMode = prefs[KEY_FOCUS_MODE] ?: false
         val legacyPerformanceMode = prefs[KEY_PERFORMANCE_MODE] ?: false
         val disableAnimations = if (prefs.contains(KEY_DISABLE_ANIMATIONS)) {
@@ -216,7 +242,11 @@ class SettingsRepository(
             pauseRemindersOnHolidays = prefs[KEY_PAUSE_REMINDERS_HOLIDAYS] ?: defaults.pauseRemindersOnHolidays,
             grantAttendanceOnHolidays = prefs[KEY_GRANT_ATTENDANCE_HOLIDAYS] ?: defaults.grantAttendanceOnHolidays,
             holidayAttendanceOverrides = overrides,
+            grantAttendanceOnCancelledDays = prefs[KEY_GRANT_ATTENDANCE_CANCELLED_DAYS]
+                ?: defaults.grantAttendanceOnCancelledDays,
+            cancelledDayOverrides = cancelledOverrides,
             hideNavBarLabels = prefs[KEY_HIDE_NAV_LABELS] ?: defaults.hideNavBarLabels,
+            autoHideNavBar = prefs[KEY_AUTO_HIDE_NAV_BAR] ?: defaults.autoHideNavBar,
             usePointsSystem = prefs[KEY_USE_POINTS_SYSTEM] ?: defaults.usePointsSystem,
             showAttendanceHeatmap = prefs[KEY_SHOW_HEATMAP] ?: defaults.showAttendanceHeatmap,
             disableAnimations = disableAnimations,
@@ -251,7 +281,13 @@ class SettingsRepository(
             overridesSerializer,
             settings.holidayAttendanceOverrides,
         )
+        prefs[KEY_GRANT_ATTENDANCE_CANCELLED_DAYS] = settings.grantAttendanceOnCancelledDays
+        prefs[KEY_CANCELLED_DAY_OVERRIDES] = json.encodeToString(
+            overridesSerializer,
+            settings.cancelledDayOverrides,
+        )
         prefs[KEY_HIDE_NAV_LABELS] = settings.hideNavBarLabels
+        prefs[KEY_AUTO_HIDE_NAV_BAR] = settings.autoHideNavBar
         prefs[KEY_USE_POINTS_SYSTEM] = settings.usePointsSystem
         prefs[KEY_SHOW_HEATMAP] = settings.showAttendanceHeatmap
         prefs[KEY_DISABLE_ANIMATIONS] = settings.disableAnimations
@@ -285,7 +321,10 @@ class SettingsRepository(
         private val KEY_PAUSE_REMINDERS_HOLIDAYS = booleanPreferencesKey("pause_reminders_on_holidays")
         private val KEY_GRANT_ATTENDANCE_HOLIDAYS = booleanPreferencesKey("grant_attendance_on_holidays")
         private val KEY_HOLIDAY_OVERRIDES = stringPreferencesKey("holiday_attendance_overrides")
+        private val KEY_GRANT_ATTENDANCE_CANCELLED_DAYS = booleanPreferencesKey("grant_attendance_on_cancelled_days")
+        private val KEY_CANCELLED_DAY_OVERRIDES = stringPreferencesKey("cancelled_day_overrides")
         private val KEY_HIDE_NAV_LABELS = booleanPreferencesKey("hide_nav_bar_labels")
+        private val KEY_AUTO_HIDE_NAV_BAR = booleanPreferencesKey("auto_hide_nav_bar")
         private val KEY_USE_POINTS_SYSTEM = booleanPreferencesKey("use_points_system")
         private val KEY_SHOW_HEATMAP = booleanPreferencesKey("show_attendance_heatmap")
         private val KEY_DISABLE_ANIMATIONS = booleanPreferencesKey("disable_animations")

@@ -6,8 +6,12 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.obhirup.attendease.MainActivity
+import com.obhirup.attendease.AttendEaseApp
 import com.obhirup.attendease.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Displays class-start and missed-attendance reminder notifications fired by [NotificationScheduler].
@@ -32,10 +36,49 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             ?: "AttendEase Reminder"
         val body = intent.getStringExtra(NotificationScheduler.EXTRA_BODY)
             ?: "Tap to open AttendEase and check today's timetable."
+        val sessionId = intent.getStringExtra(NotificationScheduler.EXTRA_SESSION_ID)
+        val dateKey = intent.getStringExtra(NotificationScheduler.EXTRA_DATE_KEY)
 
-        val tapIntent = Intent(appContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val app = appContext as? AttendEaseApp
+        if (app != null && !sessionId.isNullOrBlank() && !dateKey.isNullOrBlank()) {
+            val pendingResult = goAsync()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                try {
+                    val store = app.attendanceRepository.load()
+                    if (NotificationScheduler.isOccurrenceCancelled(store.records, sessionId, dateKey)) {
+                        return@launch
+                    }
+                    postReminderNotification(
+                        appContext = appContext,
+                        alarmId = alarmId,
+                        channelId = channelId,
+                        title = title,
+                        body = body,
+                    )
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+            return
         }
+
+        postReminderNotification(
+            appContext = appContext,
+            alarmId = alarmId,
+            channelId = channelId,
+            title = title,
+            body = body,
+        )
+    }
+
+    private fun postReminderNotification(
+        appContext: Context,
+        alarmId: Int,
+        channelId: String,
+        title: String,
+        body: String,
+    ) {
+        val tapIntent = NotificationScheduler.buildNotificationTapIntent(appContext)
         val tapPendingIntent = PendingIntent.getActivity(
             appContext,
             alarmId,

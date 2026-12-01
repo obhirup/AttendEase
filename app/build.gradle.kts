@@ -26,8 +26,8 @@ android {
         applicationId = "com.obhirup.attendease"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.5-beta"
+        versionCode = 5
+        versionName = "0.3.6-beta"
     }
 
     signingConfigs {
