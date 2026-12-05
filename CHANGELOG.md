@@ -5,6 +5,14 @@ All notable changes to AttendEase are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.7-beta] - 2026-12-01
+
+### Added
+- **1:1 Live-Gliding GlassNavBar:** Bound `Daily`, `Timetable`, `Dashboard`, and `Settings` to a warm `HorizontalPager` (`beyondViewportPageCount = 3`) with absolute-X pointer tracking, catch-up glide on remote hold/drag, M3 Expressive spring settle, and draw-phase-only 120Hz updates.
+- **Vertical Spring Overscroll:** Added vertical-only spring overscroll bounce (`SpringOverscrollEffect` via `LocalOverscrollFactory`) across scrollable screens, strictly gated to actual top and bottom edges.
+- **Predictive Back & Shared Axis X Navigation:** Enabled Android Predictive Back (`android:enableOnBackInvokedCallback="true"`) with edge-aware Shared Axis X horizontal slide transitions (`Depth 0 <-> 1 <-> 2`) and zero luminance dip across forward, tap-back, and predictive back gestures.
+- **Focus Mode Bypass:** Automatically bypasses spring overscroll, predictive back scrubbing, and Shared Axis motion when **Disable Animations** is active.
+
 ## [0.3.6-beta] - 2026-12-01
 
 ### Added

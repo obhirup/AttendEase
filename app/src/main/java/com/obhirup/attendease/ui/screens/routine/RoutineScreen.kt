@@ -1,12 +1,8 @@
 package com.obhirup.attendease.ui.screens.routine
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +59,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,8 +75,10 @@ import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.domain.sortedChronologically
 import com.obhirup.attendease.ui.components.AppAlertDialog
 import com.obhirup.attendease.ui.components.AppDropdownMenu
-import com.obhirup.attendease.ui.components.AppTransitions
+import com.obhirup.attendease.ui.components.predictiveBackCompactGraphicsLayer
+import com.obhirup.attendease.ui.components.rememberPredictiveBackScrubState
 import com.obhirup.attendease.ui.state.AttendEaseUiState
+import com.obhirup.attendease.ui.theme.AppMotion
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -105,6 +104,7 @@ fun RoutineScreen(
     onCopyClassClick: (ClassSession) -> Unit,
     onCopyDayClick: (dayOfWeek: Int, sessions: List<ClassSession>) -> Unit,
     onDeleteClassSession: (String) -> Unit,
+    canHandleSelectionBack: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -127,6 +127,24 @@ fun RoutineScreen(
     var sessionPendingOverview by remember { mutableStateOf<ClassSession?>(null) }
     var sessionPendingDelete by remember { mutableStateOf<ClassSession?>(null) }
 
+    val selectionScrubState = rememberPredictiveBackScrubState()
+    val latestOnClearSelection by rememberUpdatedState(onClearSelection)
+    val latestDisableAnimations by rememberUpdatedState(palette.disableAnimations)
+
+    LaunchedEffect(isSelectionMode) {
+        if (isSelectionMode) {
+            selectionScrubState.resetImmediate()
+        }
+    }
+
+    PredictiveBackHandler(enabled = isSelectionMode && canHandleSelectionBack) { progressFlow ->
+        selectionScrubState.collectGesture(
+            progressFlow = progressFlow,
+            disableAnimations = latestDisableAnimations,
+            onCommit = { latestOnClearSelection() },
+        )
+    }
+
     LaunchedEffect(pagerState.currentPage, activeTimetable?.id) {
         onClearSelection()
     }
@@ -142,10 +160,7 @@ fun RoutineScreen(
 
     val fabBottomPadding by animateDpAsState(
         targetValue = if (isNavBarVisible) 94.dp else 20.dp,
-        animationSpec = AppTransitions.tweenSpec(
-            disableAnimations = palette.disableAnimations,
-            normalMillis = AppTransitions.NAV_BAR_SLIDE_MS,
-        ),
+        animationSpec = AppMotion.spatialSpec(disableAnimations = palette.disableAnimations),
         label = "RoutineFabBottomPadding",
     )
 
@@ -159,6 +174,10 @@ fun RoutineScreen(
                 isSelectionMode = isSelectionMode,
                 selectedCount = selectedSessionIds.size,
                 allSelected = allCurrentDaySelected,
+                selectionModifier = Modifier.predictiveBackCompactGraphicsLayer(
+                    scrubState = selectionScrubState,
+                    disableAnimations = palette.disableAnimations,
+                ),
                 onClearSelection = onClearSelection,
                 onToggleSelectAll = {
                     onToggleSelectAll(currentDaySessions.map { it.id })
@@ -369,7 +388,10 @@ fun RoutineScreen(
                                                 if (palette.disableAnimations) {
                                                     pagerState.scrollToPage(index)
                                                 } else {
-                                                    pagerState.animateScrollToPage(index)
+                                                    pagerState.animateScrollToPage(
+                                                        page = index,
+                                                        animationSpec = AppMotion.spatialSpec(disableAnimations = false),
+                                                    )
                                                 }
                                             }
                                         }
@@ -581,16 +603,12 @@ fun RoutineScreen(
 
         AnimatedVisibility(
             visible = activeTimetable != null && !isSelectionMode,
-            enter = if (palette.disableAnimations) {
-                EnterTransition.None
-            } else {
-                fadeIn(tween(150))
-            },
-            exit = if (palette.disableAnimations) {
-                ExitTransition.None
-            } else {
-                fadeOut(tween(150))
-            },
+            enter = AppMotion.minimalBackEnterTransition(
+                disableAnimations = palette.disableAnimations,
+            ),
+            exit = AppMotion.minimalBackExitTransition(
+                disableAnimations = palette.disableAnimations,
+            ),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.navigationBars)

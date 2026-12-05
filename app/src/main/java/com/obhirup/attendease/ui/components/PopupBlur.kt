@@ -2,8 +2,6 @@ package com.obhirup.attendease.ui.components
 
 import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -22,6 +20,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import com.obhirup.attendease.ui.theme.AppMotion
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 
 val DefaultPopupBlurRadius: Dp = 6.dp
@@ -117,7 +116,10 @@ fun PopupBlurContainer(
     val palette = LocalAppPalette.current
     val blurProgress by animateFloatAsState(
         targetValue = if (controller.isBlurred) 1f else 0f,
-        animationSpec = if (palette.disableAnimations) snap() else tween(durationMillis = 180),
+        animationSpec = AppMotion.effectsTweenSpec(
+            disableAnimations = palette.disableAnimations,
+            normalMillis = AppMotion.EFFECTS_TWEEN_MS,
+        ),
         label = "popupBackgroundBlur",
     )
 

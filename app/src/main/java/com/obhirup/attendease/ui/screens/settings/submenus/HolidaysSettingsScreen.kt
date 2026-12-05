@@ -68,10 +68,10 @@ import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppDatePickerDialog
 import com.obhirup.attendease.ui.components.AppDialog
-import com.obhirup.attendease.ui.components.AppTransitions
 import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.components.rememberCollapsingHeaderBehavior
 import com.obhirup.attendease.ui.state.AttendEaseUiState
+import com.obhirup.attendease.ui.theme.AppMotion
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import com.obhirup.attendease.ui.theme.appSwitchColors
 import java.time.Instant
@@ -198,7 +198,7 @@ fun HolidaysSettingsScreen(
             ) {
                 val chevronRotation by animateFloatAsState(
                     targetValue = if (holidaysExpanded) 180f else 0f,
-                    animationSpec = AppTransitions.tweenSpec(disableAnimations = palette.disableAnimations),
+                    animationSpec = AppMotion.spatialSpec(disableAnimations = palette.disableAnimations),
                     label = "HolidaysExpandChevron",
                 )
                 Row(
@@ -282,18 +282,21 @@ fun HolidaysSettingsScreen(
                         EnterTransition.None
                     } else {
                         expandVertically(
-                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                            animationSpec = AppMotion.spatialSpec(disableAnimations = false),
                         ) + fadeIn(
-                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                            animationSpec = AppMotion.effectsSpec(disableAnimations = false),
                         )
                     },
                     exit = if (palette.disableAnimations) {
                         ExitTransition.None
                     } else {
                         shrinkVertically(
-                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                            animationSpec = AppMotion.spatialSpec(disableAnimations = false),
                         ) + fadeOut(
-                            animationSpec = AppTransitions.tweenSpec(disableAnimations = false),
+                            animationSpec = AppMotion.effectsTweenSpec(
+                                disableAnimations = false,
+                                normalMillis = AppMotion.MINIMAL_BACK_DURATION_MS,
+                            ),
                         )
                     },
                 ) {

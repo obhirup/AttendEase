@@ -1,8 +1,8 @@
 package com.obhirup.attendease.ui.navigation
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -22,14 +24,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -43,6 +48,10 @@ import com.obhirup.attendease.domain.toggleSelectAll
 import com.obhirup.attendease.domain.toggleSelection
 import com.obhirup.attendease.ui.components.AppAlertDialog
 import com.obhirup.attendease.ui.components.AppTransitions
+import com.obhirup.attendease.ui.components.PredictiveBackOverlay
+import com.obhirup.attendease.ui.components.SharedAxisChannelPhase
+import com.obhirup.attendease.ui.components.rememberSharedAxisTransitionChannel
+import com.obhirup.attendease.ui.components.sharedAxisParentGraphicsLayer
 import kotlinx.coroutines.launch
 import com.obhirup.attendease.ui.screens.attendance.AttendanceHistoryScreen
 import com.obhirup.attendease.ui.screens.attendance.DailyAttendanceScreen
@@ -71,6 +80,7 @@ import com.obhirup.attendease.ui.state.AttendEaseViewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.isRuntimeShaderSupported
+import com.obhirup.attendease.ui.theme.AppMotion
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -136,9 +146,27 @@ fun HomeNavigationScreen(
     var selectedRoutineSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchDeleteRequest by remember { mutableStateOf<BatchDeleteRequest?>(null) }
 
-    val activeTab = uiState.activeTab
+    val initialTabIndex = remember { uiState.activeTabIndex.coerceIn(0, AppTab.entries.lastIndex) }
+    val pagerState = rememberPagerState(
+        initialPage = initialTabIndex,
+        pageCount = { AppTab.entries.size },
+    )
+    val currentTabIndex by remember(pagerState) {
+        derivedStateOf { pagerState.currentPage.coerceIn(0, AppTab.entries.lastIndex) }
+    }
     val autoHideNavBar = uiState.settings.autoHideNavBar
-    val canActiveTabScroll = autoHideNavBar && (tabScrollableMap[activeTab.index] ?: false)
+    val canActiveTabScroll by remember(autoHideNavBar, pagerState) {
+        derivedStateOf {
+            autoHideNavBar && (tabScrollableMap[pagerState.currentPage] ?: false)
+        }
+    }
+
+    var lastSyncedPageFromPager by remember { mutableIntStateOf(initialTabIndex) }
+    var lastHandledNotificationNonce by remember { mutableIntStateOf(notificationResetNonce) }
+    val latestActiveTabIndex by rememberUpdatedState(uiState.activeTabIndex)
+    val latestDisableAnimations by rememberUpdatedState(palette.disableAnimations)
+    val rootChannel = rememberSharedAxisTransitionChannel()
+    val subChannel = rememberSharedAxisTransitionChannel()
 
     LaunchedEffect(notificationResetNonce) {
         if (notificationResetNonce > 0) {
@@ -153,13 +181,49 @@ fun HomeNavigationScreen(
             copyRequest = null
             batchDeleteRequest = null
             selectedRoutineSessionIds = emptySet()
+            rootChannel.resetToParent()
+            subChannel.resetToParent()
             scrollController.onTabChanged()
         }
     }
 
-    LaunchedEffect(activeTab.index) {
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
+            .collect { (inProgress, settledPage) ->
+                if (!inProgress) {
+                    val clamped = settledPage.coerceIn(0, AppTab.entries.lastIndex)
+                    lastSyncedPageFromPager = clamped
+                    if (latestActiveTabIndex != clamped) {
+                        viewModel.selectTab(AppTab.fromIndex(clamped))
+                    }
+                }
+            }
+    }
+
+    LaunchedEffect(uiState.activeTabIndex, notificationResetNonce) {
+        val targetPage = uiState.activeTabIndex.coerceIn(0, AppTab.entries.lastIndex)
+        val isExternalTabChange = targetPage != lastSyncedPageFromPager ||
+            notificationResetNonce != lastHandledNotificationNonce
+        lastHandledNotificationNonce = notificationResetNonce
+        if (!isExternalTabChange) return@LaunchedEffect
+
+        lastSyncedPageFromPager = targetPage
         scrollController.onTabChanged()
-        if (activeTab != AppTab.ROUTINE) {
+        if (pagerState.currentPage != targetPage || pagerState.currentPageOffsetFraction != 0f) {
+            if (latestDisableAnimations) {
+                pagerState.scrollToPage(targetPage)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = targetPage,
+                    animationSpec = AppMotion.spatialSpec(disableAnimations = false),
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(currentTabIndex) {
+        scrollController.onTabChanged()
+        if (currentTabIndex != AppTab.ROUTINE.index) {
             selectedRoutineSessionIds = emptySet()
         }
     }
@@ -178,26 +242,11 @@ fun HomeNavigationScreen(
         scrollController.onVerticalOverflowChanged(canActiveTabScroll)
     }
 
-    BackHandler(
-        enabled = selectedRoutineSessionIds.isNotEmpty() ||
-            showCalendarOverlay ||
-            showSubjectsTeachersOverlay ||
-            showHistoryOverlay ||
-            settingsBackStack.isNotEmpty(),
-    ) {
-        when {
-            showSubjectsTeachersOverlay -> showSubjectsTeachersOverlay = false
-            showCalendarOverlay -> showCalendarOverlay = false
-            showHistoryOverlay -> showHistoryOverlay = false
-            settingsBackStack.isNotEmpty() -> settingsBackStack = settingsBackStack.dropLast(1)
-            selectedRoutineSessionIds.isNotEmpty() -> selectedRoutineSessionIds = emptySet()
-        }
-    }
-
-    val nestedScrollConnection = remember(activeTab.index, autoHideNavBar) {
+    val latestAutoHideNavBar by rememberUpdatedState(autoHideNavBar)
+    val nestedScrollConnection = remember(scrollController, pagerState) {
         scrollController.createNestedScrollConnection(
             canScrollVertically = {
-                autoHideNavBar && (tabScrollableMap[activeTab.index] ?: false)
+                latestAutoHideNavBar && (tabScrollableMap[pagerState.currentPage] ?: false)
             },
         )
     }
@@ -208,13 +257,29 @@ fun HomeNavigationScreen(
         null
     }
     val hazeState = if (backdropActive) rememberHazeState() else null
+    var calendarSelectionActive by remember { mutableStateOf(false) }
+    LaunchedEffect(showCalendarOverlay) {
+        if (!showCalendarOverlay) {
+            calendarSelectionActive = false
+        }
+    }
     val overlayOpen = showCalendarOverlay ||
         showSubjectsTeachersOverlay ||
         showHistoryOverlay ||
         settingsBackStack.isNotEmpty()
-    val hideForSelection = activeTab == AppTab.ROUTINE && selectedRoutineSessionIds.isNotEmpty()
-    val navBarAllowed = !overlayOpen && !hideForSelection
+    val topSettingsRoute = settingsBackStack.lastOrNull()
+    val canHandleSettingsBack = !showHistoryOverlay && !showSubjectsTeachersOverlay && !showCalendarOverlay
+    val hideForSelection = currentTabIndex == AppTab.ROUTINE.index && selectedRoutineSessionIds.isNotEmpty()
+    val isOpeningOverlayFromRoot = overlayOpen &&
+        subChannel.phase == SharedAxisChannelPhase.IDLE_PARENT &&
+        (rootChannel.phase == SharedAxisChannelPhase.IDLE_PARENT ||
+            rootChannel.phase == SharedAxisChannelPhase.FORWARD_TO_CHILD)
+    val isReturningToRoot = (!overlayOpen && rootChannel.activeChildKey != null) ||
+        rootChannel.phase == SharedAxisChannelPhase.BACK_TO_PARENT
+    val navBarAllowed = (!overlayOpen || isOpeningOverlayFromRoot || isReturningToRoot) && !hideForSelection
     val showNavBar = scrollController.isVisible && navBarAllowed
+    val syncNavWithRootBack = isReturningToRoot
+    val syncNavExitWithOverlay = overlayOpen && !isReturningToRoot
 
     Box(
         modifier = modifier
@@ -222,30 +287,37 @@ fun HomeNavigationScreen(
             .background(palette.background)
             .nestedScroll(nestedScrollConnection),
     ) {
-        // Capture clean tab content into pageBackdrop before progressive scrim so glass refraction stays sharp
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
-                .background(palette.background)
-                .then(if (hazeState != null) Modifier.hazeSource(state = hazeState) else Modifier),
+                .sharedAxisParentGraphicsLayer(
+                    channel = rootChannel,
+                    disableAnimations = palette.disableAnimations,
+                ),
         ) {
-            AnimatedContent(
-                targetState = activeTab,
-                transitionSpec = {
-                    AppTransitions.tabContentTransform(
-                        disableAnimations = palette.disableAnimations,
-                        direction = targetState.index - initialState.index,
-                    )
-                },
-                label = "HomeTabTransition",
+            // Capture clean tab content into pageBackdrop before progressive scrim so glass refraction stays sharp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+                    .background(palette.background)
+                    .then(if (hazeState != null) Modifier.hazeSource(state = hazeState) else Modifier),
+            ) {
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-            ) { tab ->
-            saveableStateHolder.SaveableStateProvider(key = tab.index) {
-                val reportScrollable: (Boolean) -> Unit = { overflow ->
-                    tabScrollableMap[tab.index] = overflow
-                }
-                when (tab) {
+                userScrollEnabled = false,
+                beyondViewportPageCount = 3,
+                key = { page -> AppTab.fromIndex(page).index },
+            ) { page ->
+                val tab = AppTab.fromIndex(page)
+                saveableStateHolder.SaveableStateProvider(key = tab.index) {
+                    val reportScrollable = remember(tab.index) {
+                        { overflow: Boolean ->
+                            tabScrollableMap[tab.index] = overflow
+                        }
+                    }
+                    when (tab) {
                     AppTab.DAILY -> DailyAttendanceScreen(
                         uiState = uiState,
                         onReportVerticalOverflow = reportScrollable,
@@ -350,6 +422,7 @@ fun HomeNavigationScreen(
                         onDeleteClassSession = { sessionId ->
                             viewModel.deleteClassSession(sessionId)
                         },
+                        canHandleSelectionBack = !overlayOpen && currentTabIndex == AppTab.ROUTINE.index,
                     )
                     AppTab.DASHBOARD -> CombinedDashboardScreen(
                         uiState = uiState,
@@ -379,49 +452,77 @@ fun HomeNavigationScreen(
             }
         }
 
-        if (navBarAllowed && !palette.disableTranslucency) {
-            BottomNavProgressiveScrim(
-                hazeState = hazeState,
-                isNavBarVisible = scrollController.isVisible,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+            if (!palette.disableTranslucency) {
+                AnimatedVisibility(
+                    visible = navBarAllowed,
+                    enter = if (syncNavWithRootBack) {
+                        EnterTransition.None
+                    } else {
+                        AppTransitions.navBarScrimEnterTransition(
+                            disableAnimations = palette.disableAnimations,
+                        )
+                    },
+                    exit = if (syncNavExitWithOverlay) {
+                        ExitTransition.None
+                    } else {
+                        AppTransitions.navBarScrimExitTransition(
+                            disableAnimations = palette.disableAnimations,
+                        )
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    BottomNavProgressiveScrim(
+                        hazeState = hazeState,
+                        isNavBarVisible = scrollController.isVisible && navBarAllowed,
+                    )
+                }
+            }
 
-        AnimatedVisibility(
-            visible = showNavBar,
-            enter = AppTransitions.navBarEnterTransition(
-                disableAnimations = palette.disableAnimations,
-            ),
-            exit = AppTransitions.navBarExitTransition(
-                disableAnimations = palette.disableAnimations,
-            ),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            GlassFloatingNavBar(
-                activeTab = activeTab,
-                hideLabels = uiState.settings.hideNavBarLabels,
-                backdrop = pageBackdrop,
-                hazeState = hazeState,
-                onSelectTab = { selectedTab ->
-                    scrollController.onTabChanged()
-                    viewModel.selectTab(selectedTab)
+            AnimatedVisibility(
+                visible = showNavBar,
+                enter = if (syncNavWithRootBack) {
+                    EnterTransition.None
+                } else {
+                    AppTransitions.navBarEnterTransition(
+                        disableAnimations = palette.disableAnimations,
+                    )
                 },
-            )
+                exit = if (syncNavExitWithOverlay) {
+                    ExitTransition.None
+                } else {
+                    AppTransitions.navBarExitTransition(
+                        disableAnimations = palette.disableAnimations,
+                    )
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                GlassFloatingNavBar(
+                    pagerState = pagerState,
+                    hideLabels = uiState.settings.hideNavBarLabels,
+                    backdrop = pageBackdrop,
+                    hazeState = hazeState,
+                    onSelectTab = { _ ->
+                        scrollController.onTabChanged()
+                    },
+                )
+            }
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = showCalendarOverlay,
-            enter = AppTransitions.screenEnterTransition(
-                disableAnimations = palette.disableAnimations,
-            ),
-            exit = AppTransitions.screenExitTransition(
-                disableAnimations = palette.disableAnimations,
-            ),
+            canHandleBack = !showHistoryOverlay &&
+                !showSubjectsTeachersOverlay &&
+                settingsBackStack.isEmpty() &&
+                !calendarSelectionActive,
+            childKey = "calendar",
+            channel = rootChannel,
+            onBack = { showCalendarOverlay = false },
             modifier = Modifier.fillMaxSize(),
         ) {
             RoutineCalendarView(
                 uiState = uiState,
                 onBack = { showCalendarOverlay = false },
+                onSelectionModeChanged = { calendarSelectionActive = it },
                 onCopyDaySessions = { dayOfWeek, sessions ->
                     val ttId = uiState.activeTimetable?.id ?: return@RoutineCalendarView
                     copyRequest = CopyDialogRequest(
@@ -458,10 +559,18 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.PERSONALIZATION in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.PERSONALIZATION,
+            childKey = SettingsOverlayRoute.PERSONALIZATION,
+            channel = rootChannel,
+            subChannel = subChannel,
+            onBack = {
+                settingsBackStack = settingsBackStack.filterNot {
+                    it == SettingsOverlayRoute.PERSONALIZATION
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             PersonalizationSettingsScreen(
@@ -479,10 +588,14 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.APPEARANCE in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.APPEARANCE,
+            childKey = SettingsOverlayRoute.APPEARANCE,
+            parentKey = SettingsOverlayRoute.PERSONALIZATION,
+            channel = subChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             AppearanceSettingsScreen(
@@ -494,10 +607,14 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.APP_ICON_NAVIGATION in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.APP_ICON_NAVIGATION,
+            childKey = SettingsOverlayRoute.APP_ICON_NAVIGATION,
+            parentKey = SettingsOverlayRoute.PERSONALIZATION,
+            channel = subChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             AppIconNavigationScreen(
@@ -509,10 +626,18 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.ATTENDANCE in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.ATTENDANCE,
+            childKey = SettingsOverlayRoute.ATTENDANCE,
+            channel = rootChannel,
+            subChannel = subChannel,
+            onBack = {
+                settingsBackStack = settingsBackStack.filterNot {
+                    it == SettingsOverlayRoute.ATTENDANCE
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             AttendanceSettingsScreen(
@@ -533,10 +658,18 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.TIMETABLE in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.TIMETABLE,
+            childKey = SettingsOverlayRoute.TIMETABLE,
+            channel = rootChannel,
+            subChannel = subChannel,
+            onBack = {
+                settingsBackStack = settingsBackStack.filterNot {
+                    it == SettingsOverlayRoute.TIMETABLE
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             TimetableSettingsScreen(
@@ -556,10 +689,14 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.ARCHIVED_TIMETABLES in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.ARCHIVED_TIMETABLES,
+            childKey = SettingsOverlayRoute.ARCHIVED_TIMETABLES,
+            parentKey = SettingsOverlayRoute.TIMETABLE,
+            channel = subChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             ArchivedTimetablesScreen(
@@ -570,10 +707,14 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.ATTENDANCE_CRITERIA in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.ATTENDANCE_CRITERIA,
+            childKey = SettingsOverlayRoute.ATTENDANCE_CRITERIA,
+            parentKey = SettingsOverlayRoute.ATTENDANCE,
+            channel = subChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             AttendanceCriteriaScreen(
@@ -588,10 +729,14 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.HOLIDAYS in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.HOLIDAYS,
+            childKey = SettingsOverlayRoute.HOLIDAYS,
+            parentKey = SettingsOverlayRoute.ATTENDANCE,
+            channel = subChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             HolidaysSettingsScreen(
@@ -604,10 +749,14 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.REMINDERS in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.REMINDERS,
+            childKey = SettingsOverlayRoute.REMINDERS,
+            parentKey = SettingsOverlayRoute.ATTENDANCE,
+            channel = subChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             val hasRequestedNotifPermission by viewModel
@@ -625,10 +774,13 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = SettingsOverlayRoute.FOCUS in settingsBackStack,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = canHandleSettingsBack &&
+                topSettingsRoute == SettingsOverlayRoute.FOCUS,
+            childKey = SettingsOverlayRoute.FOCUS,
+            channel = rootChannel,
+            onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
             modifier = Modifier.fillMaxSize(),
         ) {
             FocusSettingsScreen(
@@ -640,10 +792,13 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = showSubjectsTeachersOverlay,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = !showHistoryOverlay,
+            childKey = "subjects_teachers",
+            parentKey = SettingsOverlayRoute.TIMETABLE,
+            channel = subChannel,
+            onBack = { showSubjectsTeachersOverlay = false },
             modifier = Modifier.fillMaxSize(),
         ) {
             SubjectsTeachersScreen(
@@ -663,10 +818,12 @@ fun HomeNavigationScreen(
             )
         }
 
-        AnimatedVisibility(
+        PredictiveBackOverlay(
             visible = showHistoryOverlay,
-            enter = AppTransitions.screenEnterTransition(disableAnimations = palette.disableAnimations),
-            exit = AppTransitions.screenExitTransition(disableAnimations = palette.disableAnimations),
+            canHandleBack = true,
+            childKey = "history",
+            channel = rootChannel,
+            onBack = { showHistoryOverlay = false },
             modifier = Modifier.fillMaxSize(),
         ) {
             AttendanceHistoryScreen(

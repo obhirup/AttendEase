@@ -1,5 +1,6 @@
 package com.obhirup.attendease.ui.theme
 
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +14,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import com.obhirup.attendease.data.model.AccentColor
 import com.obhirup.attendease.data.model.ThemeOption
+import com.obhirup.attendease.ui.components.rememberAppOverscrollFactory
 
 fun AppPalette.toColorScheme(): ColorScheme {
     val secondaryAccent = accent.copy(alpha = 0.85f)
@@ -101,9 +103,15 @@ fun AttendEaseTheme(
         disableTranslucency = disableTranslucency,
     )
 
-    CompositionLocalProvider(LocalAppPalette provides palette) {
+    val overscrollFactory = rememberAppOverscrollFactory(disableAnimations = disableAnimations)
+
+    CompositionLocalProvider(
+        LocalAppPalette provides palette,
+        LocalOverscrollFactory provides overscrollFactory,
+    ) {
         MaterialTheme(
             colorScheme = palette.toColorScheme(),
+            motionScheme = AppMotion.motionScheme(disableAnimations = disableAnimations),
             typography = AppTypography,
             content = content,
         )

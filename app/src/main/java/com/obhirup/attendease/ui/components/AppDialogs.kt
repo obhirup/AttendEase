@@ -1,5 +1,6 @@
 package com.obhirup.attendease.ui.components
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,10 +28,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -38,12 +43,58 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
+import com.obhirup.attendease.ui.theme.AppMotion
 import com.obhirup.attendease.ui.theme.LocalAppPalette
+
+@Composable
+private fun PredictiveDialogContent(
+    dismissOnBackPress: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable (Modifier) -> Unit,
+) {
+    TuneDialogWindowDim()
+    val palette = LocalAppPalette.current
+    val dialogView = LocalView.current
+    val dialogNavOwner = dialogView.findViewTreeNavigationEventDispatcherOwner()
+    val scrubState = rememberPredictiveBackScrubState()
+    val latestOnDismiss by rememberUpdatedState(onDismissRequest)
+    val latestDisableAnimations by rememberUpdatedState(palette.disableAnimations)
+    val maxShiftPx = with(LocalDensity.current) { 8.dp.toPx() }
+
+    val innerContent: @Composable () -> Unit = {
+        PredictiveBackHandler(enabled = dismissOnBackPress) { progressFlow ->
+            scrubState.collectGesture(
+                progressFlow = progressFlow,
+                disableAnimations = latestDisableAnimations,
+                onCommit = { latestOnDismiss() },
+            )
+        }
+        content(
+            Modifier.predictiveBackCompactGraphicsLayer(
+                scrubState = scrubState,
+                disableAnimations = palette.disableAnimations,
+                minScale = AppMotion.PREDICTIVE_BACK_COMPACT_MIN_SCALE,
+                minAlpha = 0.88f,
+                maxShiftPx = maxShiftPx,
+            ),
+        )
+    }
+
+    if (dialogNavOwner != null) {
+        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides dialogNavOwner) {
+            innerContent()
+        }
+    } else {
+        innerContent()
+    }
+}
 
 /**
  * Standard AttendEase dialog container enforcing crisp 1.dp `palette.border` outlines
- * (essential on AMOLED `#000000` surfaces), unified `palette.surface` fill, and automatic
- * live background blur registration via [RegisterPopupBlur].
+ * (essential on AMOLED `#000000` surfaces), unified `palette.surface` fill, predictive-back
+ * dismiss scrubbing, and automatic live background blur registration via [RegisterPopupBlur].
  */
 @Composable
 fun AppDialog(
@@ -61,28 +112,34 @@ fun AppDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
     ) {
-        TuneDialogWindowDim()
-        val palette = LocalAppPalette.current
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalMargin, vertical = verticalMargin)
-                .widthIn(max = maxWidth),
-            shape = shape,
-            color = palette.surface,
-            contentColor = palette.textPrimary,
-            border = BorderStroke(1.dp, palette.dialogBorder),
-            shadowElevation = if (palette.amoledMode || palette.monochromeMode || palette.disableTranslucency) 0.dp else 12.dp,
-            tonalElevation = 0.dp,
-            content = content,
-        )
+        PredictiveDialogContent(
+            dismissOnBackPress = properties.dismissOnBackPress,
+            onDismissRequest = onDismissRequest,
+        ) { predictiveModifier ->
+            val palette = LocalAppPalette.current
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalMargin, vertical = verticalMargin)
+                    .widthIn(max = maxWidth)
+                    .then(predictiveModifier),
+                shape = shape,
+                color = palette.surface,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.dialogBorder),
+                shadowElevation = if (palette.amoledMode || palette.monochromeMode || palette.disableTranslucency) 0.dp else 12.dp,
+                tonalElevation = 0.dp,
+                content = content,
+            )
+        }
     }
 }
 
 /**
  * Standard AttendEase alert dialog replacing raw Material3 `AlertDialog` so every prompt,
  * delete confirmation, rename/create modal, and picker wrapper shares a crisp 1.dp `palette.border`
- * outline (vital on AMOLED `#000000` surfaces) and blurs underlying app content cleanly.
+ * outline (vital on AMOLED `#000000` surfaces), predictive-back dismiss scrubbing, and blurs
+ * underlying app content cleanly.
  */
 @Composable
 fun AppAlertDialog(
@@ -101,19 +158,23 @@ fun AppAlertDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
     ) {
-        TuneDialogWindowDim()
-        val palette = LocalAppPalette.current
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .widthIn(min = 280.dp, max = 440.dp),
-            shape = shape,
-            color = palette.surface,
-            contentColor = palette.textPrimary,
-            border = BorderStroke(1.dp, palette.dialogBorder),
-            shadowElevation = if (palette.amoledMode || palette.monochromeMode || palette.disableTranslucency) 0.dp else 12.dp,
-            tonalElevation = 0.dp,
-        ) {
+        PredictiveDialogContent(
+            dismissOnBackPress = properties.dismissOnBackPress,
+            onDismissRequest = onDismissRequest,
+        ) { predictiveModifier ->
+            val palette = LocalAppPalette.current
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .widthIn(min = 280.dp, max = 440.dp)
+                    .then(predictiveModifier),
+                shape = shape,
+                color = palette.surface,
+                contentColor = palette.textPrimary,
+                border = BorderStroke(1.dp, palette.dialogBorder),
+                shadowElevation = if (palette.amoledMode || palette.monochromeMode || palette.disableTranslucency) 0.dp else 12.dp,
+                tonalElevation = 0.dp,
+            ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 if (icon != null) {
                     Box(
@@ -168,6 +229,7 @@ fun AppAlertDialog(
                     }
                     confirmButton()
                 }
+            }
             }
         }
     }

@@ -1,14 +1,8 @@
 package com.obhirup.attendease.ui.screens.routine
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -40,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.ui.components.AppTransitions
 import com.obhirup.attendease.ui.components.GradientAppBar
+import com.obhirup.attendease.ui.theme.AppMotion
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 
 internal data class ClassCardSelectionStyle(
@@ -157,6 +152,7 @@ internal fun TimetableTopBar(
     normalNavigationIcon: (@Composable () -> Unit)? = null,
     normalOnNavigateBack: (() -> Unit)? = null,
     normalActions: @Composable RowScope.() -> Unit = {},
+    selectionModifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
     GradientAppBar(
@@ -164,12 +160,9 @@ internal fun TimetableTopBar(
             AnimatedContent(
                 targetState = isSelectionMode,
                 transitionSpec = {
-                    if (palette.disableAnimations) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                    }
+                    AppMotion.minimalBackContentTransform(disableAnimations = palette.disableAnimations)
                 },
+                modifier = if (isSelectionMode) selectionModifier else Modifier,
                 label = "TimetableTopBarTitle",
             ) { selecting ->
                 if (selecting) {

@@ -7,7 +7,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
-[![Release](https://img.shields.io/badge/Release-v0.3.6--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.6-beta)
+[![Release](https://img.shields.io/badge/Release-v0.3.7--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.7-beta)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -22,12 +22,12 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 
 ---
 
-## What's New in v0.3.6-beta
+## What's New in v0.3.7-beta
 
-- **Cancelled Classes & Days:** Mark individual classes or an entire day as **Cancelled** from Daily Attendance, Log Editor, or History, with automatic exclusion from reminders and optional global, per-day, or per-class **Grant Attendance** credit.
-- **Truthful Dashboard 2x2 Grid:** View **Conducted**, **Present**, **Absent**, and **Cancelled** counters side by side while granted cancelled classes accurately update the overall progress ring, percentages, subject breakdown, and Bunk Predictor.
-- **Full-Year Activity Heatmap:** Inspect attendance across `Jan 1 - Dec 31` with month headers, theme-colored holiday markers, current-week auto-scroll, and pull-past-edge year switching.
-- **Streamlined Settings & Navigation:** Reorganized 5-card Settings root (**Attendance**, **Timetable**, **Personalization**, **Focus**, **Backup & Restore**), collapsible holiday records, opt-in **Auto-Hide Navigation Bar**, selective popup blur on central modals, and notification taps routing directly to the Daily Attendance tab.
+- **1:1 Live-Gliding GlassNavBar:** `Daily`, `Timetable`, `Dashboard`, and `Settings` now run in a warm `HorizontalPager` driven 1:1 by the `GlassNavBar` lens with absolute-X pointer tracking, catch-up glide on remote hold/drag, and M3 Expressive spring settle.
+- **Vertical Spring Overscroll:** Smooth vertical-only spring overscroll bounce at true top and bottom scroll edges across screens.
+- **Predictive Back & Shared Axis X Navigation:** Native Android Predictive Back (`android:enableOnBackInvokedCallback="true"`) with edge-aware Shared Axis X transitions across sub-screen depths and zero brightness flash.
+- **Focus Mode Motion Bypass:** Respects **Disable Animations** across overscroll bounce, predictive back scrubbing, and screen transitions.
 
 ---
 

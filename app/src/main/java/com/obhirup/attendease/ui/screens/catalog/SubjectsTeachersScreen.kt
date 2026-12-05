@@ -201,8 +201,14 @@ fun SubjectsTeachersScreen(
                                     indication = null,
                                 ) {
                                     scope.launch {
-                                        if (palette.disableAnimations) pagerState.scrollToPage(pageIdx)
-                                        else pagerState.animateScrollToPage(pageIdx)
+                                        if (palette.disableAnimations) {
+                                            pagerState.scrollToPage(pageIdx)
+                                        } else {
+                                            pagerState.animateScrollToPage(
+                                                page = pageIdx,
+                                                animationSpec = com.obhirup.attendease.ui.theme.AppMotion.spatialSpec(false),
+                                            )
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),

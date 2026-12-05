@@ -1,6 +1,6 @@
 package com.obhirup.attendease.ui.screens.routine
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,8 @@ import com.obhirup.attendease.ui.components.AppTransitions
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
 import com.obhirup.attendease.ui.components.SessionTeacherBadge
 import com.obhirup.attendease.ui.components.SessionTimeRoomRow
+import com.obhirup.attendease.ui.components.predictiveBackCompactGraphicsLayer
+import com.obhirup.attendease.ui.components.rememberPredictiveBackScrubState
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import java.time.LocalDate
@@ -82,6 +85,7 @@ fun RoutineCalendarView(
     onCopyDaySessions: (dayOfWeek: Int, sessions: List<ClassSession>) -> Unit,
     onCopySelectedSessions: (dayOfWeek: Int, sessions: List<ClassSession>, onCopied: () -> Unit) -> Unit,
     onDeleteSelectedSessions: (Set<String>) -> Unit,
+    onSelectionModeChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -113,8 +117,22 @@ fun RoutineCalendarView(
         )
     }
 
-    BackHandler(enabled = isSelectionMode) {
-        selectedSessionIds = emptySet()
+    val selectionScrubState = rememberPredictiveBackScrubState()
+    val latestDisableAnimations by rememberUpdatedState(palette.disableAnimations)
+
+    LaunchedEffect(isSelectionMode) {
+        onSelectionModeChanged(isSelectionMode)
+        if (isSelectionMode) {
+            selectionScrubState.resetImmediate()
+        }
+    }
+
+    PredictiveBackHandler(enabled = isSelectionMode) { progressFlow ->
+        selectionScrubState.collectGesture(
+            progressFlow = progressFlow,
+            disableAnimations = latestDisableAnimations,
+            onCommit = { selectedSessionIds = emptySet() },
+        )
     }
     val isSelectedHoliday = HolidayPolicy.isHoliday(
         date = selectedDate,
@@ -145,6 +163,10 @@ fun RoutineCalendarView(
             isSelectionMode = isSelectionMode,
             selectedCount = selectedSessionIds.size,
             allSelected = allDaySelected,
+            selectionModifier = Modifier.predictiveBackCompactGraphicsLayer(
+                scrubState = selectionScrubState,
+                disableAnimations = palette.disableAnimations,
+            ),
             onClearSelection = { selectedSessionIds = emptySet() },
             onToggleSelectAll = {
                 selectedSessionIds = toggleSelectAll(
