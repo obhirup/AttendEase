@@ -10,6 +10,9 @@ import com.obhirup.attendease.data.model.Holiday
 import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.notifications.NotificationChannels
 import com.obhirup.attendease.notifications.NotificationScheduler
+import com.obhirup.attendease.update.AppUpdater
+import com.obhirup.attendease.update.UpdateProvider
+import com.obhirup.attendease.widget.WidgetConfigStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,10 +39,21 @@ class AttendEaseApp : Application() {
     val notificationScheduler: NotificationScheduler
         get() = NotificationScheduler
 
+    val appUpdater: AppUpdater by lazy {
+        UpdateProvider.create(this)
+    }
+
+    val widgetConfigStore: WidgetConfigStore by lazy {
+        WidgetConfigStore.create(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         NotificationChannels.ensureCreated(this)
         applicationScope.launch {
+            if (appUpdater.isSupported) {
+                appUpdater.cleanupStaleApks(this@AttendEaseApp)
+            }
             runCatching {
                 val settings = settingsRepository.getCurrentSettings()
                 val store = attendanceRepository.load()
@@ -54,6 +68,7 @@ class AttendEaseApp : Application() {
                     settings = settings,
                     holidays = store.holidays,
                     additionalTimetables = store.timetables.filter { !it.isArchived },
+                    subjects = store.subjects,
                 )
             }
         }
@@ -67,6 +82,7 @@ class AttendEaseApp : Application() {
         additionalTimetables: List<Timetable> = emptyList(),
     ) {
         applicationScope.launch {
+            val subjects = runCatching { attendanceRepository.load().subjects }.getOrDefault(emptyList())
             notificationScheduler.syncReminders(
                 context = this@AttendEaseApp,
                 activeTimetable = activeTimetable,
@@ -74,6 +90,7 @@ class AttendEaseApp : Application() {
                 settings = settings,
                 holidays = holidays,
                 additionalTimetables = additionalTimetables,
+                subjects = subjects,
             )
         }
     }

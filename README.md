@@ -7,7 +7,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
-[![Release](https://img.shields.io/badge/Release-v0.3.8--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.8-beta)
+[![Release](https://img.shields.io/badge/Release-v0.4.0--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.4.0-beta)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -22,12 +22,12 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 
 ---
 
-## What's New in v0.3.8-beta
+## What's New in v0.4.0-beta
 
-- **Multi-Timetable Viewing (`Single` / `Selected` / `All`):** Aggregate one, several, or all active timetables simultaneously across Daily Attendance, Timetable, Dashboard, Activity Heatmap, and History.
-- **Schedule Bounds & Per-Timetable Targets:** Configure optional `Specific Month`, `Date Range`, or `Fixed Class Count` bounds alongside per-timetable Minimum and Goal attendance targets.
-- **Timetable Color Coding & Subject Exclusion:** Assign theme-tuned timetable colors to class/subject/history icons (with monochrome pill fallback) and exclude specific subjects from attendance calculations.
-- **Reminder Suppression & UI Polish:** Suppresses reminders for already-marked classes, auto-dismisses delivered alerts on mark, and refines Daily cards, `LogEditDialog`, `Edit Timetable`, Heatmap squares, `Criteria & Goals`, and `Configure Weekly Off Days`.
+- **Built-In GitHub Releases Updater:** Automatic once-per-day update checks with semantic version comparison, a one-time update prompt dialog, and a dedicated **Settings -> Update** section.
+- **CSV & A4 PDF Export:** Export timetable-scoped CSV spreadsheets and paginated A4 PDF attendance reports from **Settings -> Backup & Export**, respecting schedule bounds and subject exclusions.
+- **Home Screen Widgets:** Added **Today's Schedule** (one-tap Present/Absent marking), **Attendance Overview**, and **Activity Heatmap** widgets with live preview theme, background opacity, and timetable scope configuration.
+- **Dashboard Visual Alignment:** Updated Dashboard **Overall Attendance** to match widget ring proportions, tinted 2x2 stat tiles, pill breakdown bar, and single-timetable scoping.
 
 ---
 
@@ -55,9 +55,9 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 - **6 Accent Colors & 6 Adaptive App Icons:** `Iris Pastel`, `Blue`, `Pastel Red`, `Pink`, `Emerald`, and `Amber`, including dynamic launcher icon switching and Android 13+ monochrome themed icon layers.
 - **Navigation & Focus Preferences:** Hideable navigation bar labels and opt-in **Auto-Hide Navigation Bar** (default off), independent **Disable Animations**, **Disable Translucency**, and **Monochrome Mode** toggles across liquid-glass navigation bar (`GlassNavBar`), plus selective background blur on central modal dialogs.
 
-### Offline Privacy & Local Backup
-- All timetables, attendance logs, settings, and teacher photos stay strictly on-device using Jetpack DataStore and local JSON storage.
-- Export and import portable JSON backups via Android's Storage Access Framework (`v0.2.0-beta` through `v0.3.8-beta` backups supported).
+### Offline Privacy, Exports & Local Backup
+- All timetables, attendance logs, settings, widget configs, and teacher photos stay strictly on-device using Jetpack DataStore and local JSON storage.
+- Export and import portable JSON backups (`v0.2.0-beta` through `v0.4.0-beta` supported), or generate CSV spreadsheets and A4 PDF reports via Android's Storage Access Framework.
 
 ---
 
@@ -88,13 +88,13 @@ git clone https://github.com/obhirup/AttendEase.git
 cd AttendEase
 
 # Run unit tests
-./gradlew testDebugUnitTest
+./gradlew testGithubDebugUnitTest
 
 # Build debug APK
-./gradlew assembleDebug
+./gradlew assembleGithubDebug
 
 # Build release APK (falls back to debug signing automatically if key.properties is absent)
-./gradlew assembleRelease
+./gradlew assembleGithubRelease
 ```
 
 ---

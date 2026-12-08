@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RuleFolder
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.FilterBAndW
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +31,9 @@ fun SettingsScreen(
     onOpenBackupRestore: () -> Unit,
     onReportVerticalOverflow: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    showUpdateOption: Boolean = false,
+    hasAvailableUpdate: Boolean = false,
+    onOpenUpdate: () -> Unit = {},
 ) {
     val palette = LocalAppPalette.current
     val listState = rememberLazyListState()
@@ -63,10 +67,21 @@ fun SettingsScreen(
         ),
         SettingsMenuItem(
             icon = Icons.Outlined.Backup,
-            title = "Backup & Restore",
+            title = "Backup & Export",
             onClick = onOpenBackupRestore,
         ),
-    )
+    ) + if (showUpdateOption) {
+        listOf(
+            SettingsMenuItem(
+                icon = Icons.Outlined.SystemUpdate,
+                title = "Update",
+                showIndicatorDot = hasAvailableUpdate,
+                onClick = onOpenUpdate,
+            ),
+        )
+    } else {
+        emptyList()
+    }
 
     Column(
         modifier = modifier

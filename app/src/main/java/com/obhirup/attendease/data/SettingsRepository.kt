@@ -10,10 +10,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.obhirup.attendease.BuildConfig
 import com.obhirup.attendease.data.model.AccentColor
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.ThemeOption
 import com.obhirup.attendease.domain.clampClassDurationMinutes
+import com.obhirup.attendease.update.UpdatePreferences
+import com.obhirup.attendease.update.UpdateReleaseInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -39,6 +42,8 @@ class SettingsRepository(
     val hasRequestedNotificationPermission: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_NOTIF_PERM_REQUESTED] ?: false
     }
+
+    val updatePreferences: Flow<UpdatePreferences> = dataStore.data.map(::mapUpdatePreferences)
 
     suspend fun getCurrentSettings(): AppSettings = settings.first()
 
@@ -202,6 +207,70 @@ class SettingsRepository(
         dataStore.edit { prefs ->
             prefs[KEY_NOTIF_PERM_REQUESTED] = true
         }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_UPDATE_AUTO_CHECK] = enabled
+        }
+    }
+
+    suspend fun setIncludeBetaUpdates(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_UPDATE_INCLUDE_BETA] = enabled
+        }
+    }
+
+    suspend fun setLastUpdateCheckDate(dateIso: String?) {
+        dataStore.edit { prefs ->
+            if (dateIso.isNullOrBlank()) {
+                prefs.remove(KEY_UPDATE_LAST_CHECK_DATE)
+            } else {
+                prefs[KEY_UPDATE_LAST_CHECK_DATE] = dateIso
+            }
+        }
+    }
+
+    suspend fun setSkippedUpdateTag(tagName: String?) {
+        dataStore.edit { prefs ->
+            if (tagName.isNullOrBlank()) {
+                prefs.remove(KEY_UPDATE_SKIPPED_TAG)
+            } else {
+                prefs[KEY_UPDATE_SKIPPED_TAG] = tagName
+            }
+        }
+    }
+
+    suspend fun setCachedUpdateRelease(release: UpdateReleaseInfo?) {
+        dataStore.edit { prefs ->
+            if (release == null) {
+                prefs.remove(KEY_UPDATE_CACHED_RELEASE)
+            } else {
+                prefs[KEY_UPDATE_CACHED_RELEASE] = json.encodeToString(
+                    UpdateReleaseInfo.serializer(),
+                    release,
+                )
+            }
+        }
+    }
+
+    private fun mapUpdatePreferences(prefs: Preferences): UpdatePreferences {
+        val defaultIncludeBeta = BuildConfig.VERSION_NAME.contains("-")
+        val cachedRaw = prefs[KEY_UPDATE_CACHED_RELEASE]
+        val cachedRelease = if (!cachedRaw.isNullOrBlank()) {
+            runCatching {
+                json.decodeFromString(UpdateReleaseInfo.serializer(), cachedRaw)
+            }.getOrNull()
+        } else {
+            null
+        }
+        return UpdatePreferences(
+            autoCheckUpdates = prefs[KEY_UPDATE_AUTO_CHECK] ?: true,
+            includeBetaUpdates = prefs[KEY_UPDATE_INCLUDE_BETA] ?: defaultIncludeBeta,
+            lastUpdateCheckDate = prefs[KEY_UPDATE_LAST_CHECK_DATE],
+            skippedUpdateTag = prefs[KEY_UPDATE_SKIPPED_TAG],
+            cachedRelease = cachedRelease,
+        )
     }
 
     private fun mapPreferences(prefs: Preferences): AppSettings {
@@ -378,6 +447,11 @@ class SettingsRepository(
         private val KEY_VIEW_ALL_TIMETABLES = booleanPreferencesKey("view_all_timetables")
         private val KEY_DEFAULT_CLASS_DURATION_MINUTES = intPreferencesKey("default_class_duration_minutes")
         private val KEY_NOTIF_PERM_REQUESTED = booleanPreferencesKey("notification_permission_requested")
+        private val KEY_UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
+        private val KEY_UPDATE_INCLUDE_BETA = booleanPreferencesKey("update_include_beta")
+        private val KEY_UPDATE_LAST_CHECK_DATE = stringPreferencesKey("update_last_check_date")
+        private val KEY_UPDATE_SKIPPED_TAG = stringPreferencesKey("update_skipped_tag")
+        private val KEY_UPDATE_CACHED_RELEASE = stringPreferencesKey("update_cached_release")
 
         fun create(context: Context): SettingsRepository =
             SettingsRepository(context.applicationContext.settingsDataStore)

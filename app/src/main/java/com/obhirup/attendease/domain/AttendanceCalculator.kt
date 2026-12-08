@@ -7,6 +7,7 @@ import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.Holiday
 import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.data.model.resolveSubjectDisplayName
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -256,7 +257,7 @@ object AttendanceCalculator {
         filterTimetableIds: Set<String>? = null,
         subjects: List<Subject> = emptyList(),
     ): List<AttendanceRecord> {
-        val sessionOwnerById = if (filterTimetableIds != null) {
+        val sessionOwnerById = if (filterTimetableIds != null || !filterTimetableId.isNullOrEmpty()) {
             buildMap {
                 timetables.forEach { tt ->
                     tt.sessions.forEach { put(it.id, tt.id) }
@@ -265,9 +266,26 @@ object AttendanceCalculator {
         } else {
             emptyMap()
         }
+        val singleTtSessionIds = if (!filterTimetableId.isNullOrEmpty()) {
+            timetables.firstOrNull { it.id == filterTimetableId }
+                ?.sessions
+                ?.mapTo(hashSetOf()) { it.id }
+        } else {
+            null
+        }
         val filtered = when {
             !filterTimetableId.isNullOrEmpty() ->
-                records.filter { it.timetableId == filterTimetableId || it.timetableId.isEmpty() }
+                records.filter { rec ->
+                    rec.timetableId == filterTimetableId ||
+                        (
+                            rec.timetableId.isEmpty() &&
+                                (
+                                    singleTtSessionIds == null ||
+                                        rec.classSessionId in singleTtSessionIds ||
+                                        sessionOwnerById[rec.classSessionId] == null
+                                    )
+                            )
+                }
             filterTimetableIds != null ->
                 records.filter { rec ->
                     rec.timetableId in filterTimetableIds ||
@@ -418,10 +436,23 @@ object AttendanceCalculator {
                 tt.sessions.forEach { put(it.id, tt.id) }
             }
         }
+        val sessionSubjectIdById = buildMap {
+            timetables.forEach { tt ->
+                tt.sessions.forEach { session ->
+                    session.subjectId?.let { put(session.id, it) }
+                }
+            }
+        }
         fun resolveRecordTimetableId(record: AttendanceRecord): String {
             if (!filterTimetableId.isNullOrEmpty()) return filterTimetableId
             return record.timetableId.ifEmpty { sessionOwnerById[record.classSessionId].orEmpty() }
         }
+        fun resolveRecordSubjectName(record: AttendanceRecord): String =
+            resolveSubjectDisplayName(
+                subjectId = sessionSubjectIdById[record.classSessionId],
+                fallbackName = record.subject.trim(),
+                subjects = subjects,
+            )
 
         val scopeMultiTimetable = filterTimetableId.isNullOrEmpty() &&
             ((filterTimetableIds?.size ?: timetables.size) > 1)
@@ -445,15 +476,30 @@ object AttendanceCalculator {
             }
 
             val groupTtId = if (scopeMultiTimetable) resolveRecordTimetableId(record) else ""
-            bySubjectKey.getOrPut(groupTtId to record.subject.trim()) { mutableListOf() }.add(record)
+            bySubjectKey.getOrPut(groupTtId to resolveRecordSubjectName(record)) { mutableListOf() }.add(record)
         }
 
+        val singleTtSessionIds = if (!filterTimetableId.isNullOrEmpty()) {
+            timetables.firstOrNull { it.id == filterTimetableId }
+                ?.sessions
+                ?.mapTo(hashSetOf()) { it.id }
+        } else {
+            null
+        }
         val scopedCancelled = records.filter { rec ->
             rec.status == AttendanceStatus.CANCELLED &&
                 !isSubjectExcludedFromAttendance(rec, subjects, timetables) &&
                 when {
                     !filterTimetableId.isNullOrEmpty() ->
-                        rec.timetableId == filterTimetableId || rec.timetableId.isEmpty()
+                        rec.timetableId == filterTimetableId ||
+                            (
+                                rec.timetableId.isEmpty() &&
+                                    (
+                                        singleTtSessionIds == null ||
+                                            rec.classSessionId in singleTtSessionIds ||
+                                            sessionOwnerById[rec.classSessionId] == null
+                                        )
+                                )
                     filterTimetableIds != null ->
                         rec.timetableId in filterTimetableIds ||
                             (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in filterTimetableIds)
@@ -462,7 +508,7 @@ object AttendanceCalculator {
         }
         val cancelledBySubjectKey = scopedCancelled.groupBy { rec ->
             val groupTtId = if (scopeMultiTimetable) resolveRecordTimetableId(rec) else ""
-            groupTtId to rec.subject.trim()
+            groupTtId to resolveRecordSubjectName(rec)
         }
 
         val grantedCancelledRecords = scopedCancelled.filter {
@@ -507,7 +553,7 @@ object AttendanceCalculator {
 
         val grantedKeys = grantedCancelledRecords.map { rec ->
             val groupTtId = if (scopeMultiTimetable) resolveRecordTimetableId(rec) else ""
-            groupTtId to rec.subject.trim()
+            groupTtId to resolveRecordSubjectName(rec)
         }.toSet()
         val breakdownKeys = (bySubjectKey.keys + grantedKeys).sortedWith(
             compareBy<Pair<String, String>> { it.second }.thenBy { it.first },
@@ -714,6 +760,61 @@ object AttendanceCalculator {
             endWeekMonday = endWeekMonday,
             weekCount = weekCount,
             targetYear = year,
+            monthLabels = monthLabels,
+            records = records,
+            usePointsSystem = usePointsSystem,
+            referenceDate = referenceDate,
+            settings = settings,
+            holidays = holidays,
+            cancelledRecords = cancelledRecords,
+            timetables = timetables,
+            subjects = subjects,
+        )
+    }
+
+    /**
+     * Builds a windowed Activity Heatmap grid covering [weekCount] Monday-to-Sunday columns
+     * starting from [startMonday], seamlessly spanning across month and year boundaries.
+     */
+    fun buildHeatmapWindowGrid(
+        startMonday: LocalDate,
+        weekCount: Int,
+        records: List<AttendanceRecord>,
+        usePointsSystem: Boolean = true,
+        referenceDate: LocalDate = LocalDate.now(),
+        settings: AppSettings? = null,
+        holidays: List<Holiday> = emptyList(),
+        cancelledRecords: List<AttendanceRecord> = emptyList(),
+        timetables: List<Timetable> = emptyList(),
+        subjects: List<Subject> = emptyList(),
+    ): HeatmapGrid {
+        require(weekCount > 0) { "weekCount must be positive" }
+        val normalizedStartMonday = startMonday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val endWeekMonday = normalizedStartMonday.plusWeeks((weekCount - 1).toLong())
+        val windowEndDate = normalizedStartMonday.plusDays(weekCount * 7L - 1L)
+        val monthStartLabels = buildList {
+            var cursorMonth = LocalDate.of(normalizedStartMonday.year, normalizedStartMonday.monthValue, 1)
+            while (!cursorMonth.isAfter(windowEndDate)) {
+                if (!cursorMonth.isBefore(normalizedStartMonday)) {
+                    val colIdx = (ChronoUnit.DAYS.between(normalizedStartMonday, cursorMonth) / 7L).toInt()
+                    if (colIdx in 0 until weekCount) {
+                        add(colIdx to cursorMonth.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()))
+                    }
+                }
+                cursorMonth = cursorMonth.plusMonths(1)
+            }
+        }
+        val monthLabels = if (monthStartLabels.isEmpty() || monthStartLabels.first().first >= 2) {
+            listOf(0 to normalizedStartMonday.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())) +
+                monthStartLabels
+        } else {
+            monthStartLabels
+        }
+        return buildHeatmapGridRange(
+            startMonday = normalizedStartMonday,
+            endWeekMonday = endWeekMonday,
+            weekCount = weekCount,
+            targetYear = null,
             monthLabels = monthLabels,
             records = records,
             usePointsSystem = usePointsSystem,

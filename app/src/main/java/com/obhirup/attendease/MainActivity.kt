@@ -38,16 +38,24 @@ import com.obhirup.attendease.ui.navigation.HomeNavigationScreen
 import com.obhirup.attendease.ui.state.AppTab
 import com.obhirup.attendease.ui.state.AttendEaseViewModel
 import com.obhirup.attendease.ui.theme.AttendEaseTheme
+import com.obhirup.attendease.widget.WidgetUpdater
 
 class MainActivity : ComponentActivity() {
 
     private var pendingNotificationTab by mutableStateOf<AppTab?>(null)
     private var pendingNotificationNonce by mutableIntStateOf(0)
+    private var pendingHeatmapYear by mutableStateOf<Int?>(null)
+    private var pendingHeatmapFocusNonce by mutableIntStateOf(0)
 
     private fun handleNotificationIntent(incoming: Intent?) {
+        val requestedHeatmapYear = NotificationScheduler.consumeRequestedHeatmapYear(incoming)
         val requestedTab = NotificationScheduler.consumeRequestedTab(incoming) ?: return
         pendingNotificationTab = requestedTab
         pendingNotificationNonce += 1
+        if (requestedTab == AppTab.DASHBOARD && requestedHeatmapYear != null) {
+            pendingHeatmapYear = requestedHeatmapYear
+            pendingHeatmapFocusNonce += 1
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -95,6 +103,8 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME && uiState.isStoreLoaded) {
                         attendEaseViewModel.resyncReminders()
+                        attendEaseViewModel.refreshInstallPermissionState()
+                        WidgetUpdater.refreshAllAsync(app)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -157,6 +167,8 @@ class MainActivity : ComponentActivity() {
                             uiState = uiState,
                             viewModel = attendEaseViewModel,
                             notificationResetNonce = notificationResetNonce,
+                            heatmapFocusYear = pendingHeatmapYear,
+                            heatmapFocusNonce = pendingHeatmapFocusNonce,
                         )
                     }
                 }

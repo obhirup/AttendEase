@@ -206,36 +206,65 @@ class MultiTimetableAggregationAndUiTest {
             advanceUntilIdle()
 
             val refDate = LocalDate.of(2026, 3, 25)
-            val dashboard = vm.uiState.value.dashboardStateFor(referenceDate = refDate)
+            val dashboardB = vm.uiState.value.dashboardStateFor(referenceDate = refDate)
 
-            // Combined overall: 4 / 6 = 66.67%
-            assertEquals(4.0 / 6.0 * 100.0, dashboard.stats.overallPercentage, 0.05)
+            // Dashboard is restricted to a single active timetable (Sem B: 1/2 = 50%, min 80%, goal 95%)
+            assertEquals(ttBId, vm.uiState.value.activeTimetable?.id)
+            assertEquals(50.0, dashboardB.stats.overallPercentage, 0.01)
+            assertEquals(80.0, dashboardB.effectiveMinPercent, 0.01)
+            assertEquals(95.0, dashboardB.effectiveGoalPercent, 0.01)
+            assertEquals(1, dashboardB.stats.subjectBreakdown.size)
+            val statB = dashboardB.stats.subjectBreakdown.single()
+            assertEquals(ttBId, statB.timetableId)
+            assertTrue(statB.isBelowPar)
+            assertTrue(statB.isBelowGoal)
 
-            // Weighted min: (4*60 + 2*80) / 6 = 400 / 6 = 66.67%
-            // Weighted goal: (4*80 + 2*95) / 6 = 510 / 6 = 85.0%
-            assertEquals(400.0 / 6.0, dashboard.effectiveMinPercent, 0.01)
-            assertEquals(85.0, dashboard.effectiveGoalPercent, 0.01)
-
-            // Subject breakdown keeps the two "Mathematics" entries separate with distinct timetableIds & target evaluations!
-            assertEquals(2, dashboard.stats.subjectBreakdown.size)
-            val statA = dashboard.stats.subjectBreakdown.first { it.timetableId == ttAId }
-            val statB = dashboard.stats.subjectBreakdown.first { it.timetableId == ttBId }
-            assertEquals(75.0, statA.percentage, 0.01)
-            assertFalse(statA.isBelowPar) // 75% >= 60% Sem A min
-            assertTrue(statA.isBelowGoal) // 75% < 80% Sem A goal
-            assertEquals(50.0, statB.percentage, 0.01)
-            assertTrue(statB.isBelowPar) // 50% < 80% Sem B min
-            assertTrue(statB.isBelowGoal) // 50% < 95% Sem B goal
-
-            // History aggregates all 6 logged records across Sem A & Sem B
+            // History still aggregates all 6 logged records across Sem A & Sem B
             assertEquals(6, vm.uiState.value.filteredHistoryRecords().size)
 
-            // Deselecting Sem B leaves only Sem A in History and Dashboard
+            // Selecting Sem A in Dashboard updates activeTimetableId without clobbering multi-select on other tabs
+            vm.selectDashboardTimetable(ttAId)
+            advanceUntilIdle()
+            val dashboardA = vm.uiState.value.dashboardStateFor(referenceDate = refDate)
+            assertEquals(ttAId, vm.uiState.value.activeTimetable?.id)
+            assertEquals(75.0, dashboardA.stats.overallPercentage, 0.01)
+            assertEquals(60.0, dashboardA.effectiveMinPercent, 0.01)
+            assertEquals(80.0, dashboardA.effectiveGoalPercent, 0.01)
+            assertEquals(1, dashboardA.stats.subjectBreakdown.size)
+            val statA = dashboardA.stats.subjectBreakdown.single()
+            assertEquals(ttAId, statA.timetableId)
+            assertFalse(statA.isBelowPar)
+            assertTrue(statA.isBelowGoal)
+            assertEquals(setOf(ttAId, ttBId), vm.uiState.value.selectedTimetableIdsResolved)
+            assertEquals(6, vm.uiState.value.filteredHistoryRecords().size)
+
+            // Switching other tabs to single-timetable mode syncs Dashboard & History together
             vm.switchActiveTimetable(ttAId)
             advanceUntilIdle()
             assertEquals(4, vm.uiState.value.filteredHistoryRecords().size)
-            assertEquals(1, vm.uiState.value.dashboardStateFor(referenceDate = refDate).stats.subjectBreakdown.size)
+            vm.selectDashboardTimetable(ttBId)
+            advanceUntilIdle()
+            assertEquals(setOf(ttBId), vm.uiState.value.selectedTimetableIdsResolved)
+            assertEquals(2, vm.uiState.value.filteredHistoryRecords().size)
         }
+
+    @Test
+    fun `stat tile conducted and cancelled fills are distinct across all theme modes`() {
+        val configs = listOf(
+            resolveAppPalette(themeOption = ThemeOption.LIGHT, systemDarkTheme = false, accentColor = AccentColor.IRIS_PASTEL, monochromeMode = false),
+            resolveAppPalette(themeOption = ThemeOption.DARK, systemDarkTheme = true, accentColor = AccentColor.IRIS_PASTEL, monochromeMode = false),
+            resolveAppPalette(themeOption = ThemeOption.AMOLED, systemDarkTheme = true, accentColor = AccentColor.IRIS_PASTEL, monochromeMode = false),
+            resolveAppPalette(themeOption = ThemeOption.LIGHT, systemDarkTheme = false, accentColor = AccentColor.IRIS_PASTEL, monochromeMode = true),
+            resolveAppPalette(themeOption = ThemeOption.DARK, systemDarkTheme = true, accentColor = AccentColor.IRIS_PASTEL, monochromeMode = true),
+            resolveAppPalette(themeOption = ThemeOption.AMOLED, systemDarkTheme = true, accentColor = AccentColor.IRIS_PASTEL, monochromeMode = true),
+        )
+        configs.forEach { palette ->
+            assertNotEquals(palette.statTileConductedFill, palette.statTileCancelledFill)
+            if (!palette.monochromeMode) {
+                assertNotEquals(palette.statTilePresentFill, palette.statTileAbsentFill)
+            }
+        }
+    }
 
     @Test
     fun `combined min and goal weighted math handles uniform mixed and zero-conducted fallback`() {

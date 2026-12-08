@@ -529,11 +529,14 @@ fun DailyAttendanceScreen(
         val record = entry.record
         val inheritedCancelledGrant = uiState.settings.cancelledDayOverrides[record.date]
             ?: uiState.settings.grantAttendanceOnCancelledDays
+        val resolvedSubjectName = uiState.findSubject(session.subjectId, session.subject)?.name
+            ?: session.subject
         LogEditDialog(
             session = session,
             record = record,
             defaultLateWeight = uiState.settings.lateWeight,
             usePointsSystem = uiState.settings.usePointsSystem,
+            subjectName = resolvedSubjectName,
             inheritedCancelledGrant = inheritedCancelledGrant,
             isSubjectGrantExcluded = entry.isSubjectGrantExcluded,
             onDismiss = { editingPair = null },

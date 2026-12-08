@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,26 +61,137 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.BackupData
 import com.obhirup.attendease.data.BackupSerializer
+import com.obhirup.attendease.domain.resolveSelectedTimetables
+import com.obhirup.attendease.export.AttendanceExportBuilder
+import com.obhirup.attendease.export.CsvAttendanceExporter
+import com.obhirup.attendease.export.ExportRangeResolver
+import com.obhirup.attendease.export.PdfAttendanceExporter
 import com.obhirup.attendease.ui.components.AppAlertDialog
 import com.obhirup.attendease.ui.components.AppDialog
+import com.obhirup.attendease.ui.components.MultiTimetableSelector
+import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class BackupDialogMode {
+    BACKUP_JSON,
+    RESTORE_JSON,
+    EXPORT_REPORT,
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BackupRestoreDialog(
+    uiState: AttendEaseUiState,
     onDismiss: () -> Unit,
     onGenerateBackupJson: () -> String,
     onRestoreBackup: (String, (Result<BackupData>) -> Unit) -> Unit,
 ) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
-    var isRestoreMode by remember { mutableStateOf(false) }
+    var dialogMode by remember { mutableStateOf(BackupDialogMode.BACKUP_JSON) }
     var jsonText by remember { mutableStateOf(onGenerateBackupJson()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
+    var isExportingReport by remember { mutableStateOf(false) }
     var pendingRestoreConfirmation by remember { mutableStateOf<Pair<String, BackupData>?>(null) }
+
+    val availableTimetables = uiState.activeTimetables
+    var exportSelectedIds by remember(uiState.selectedTimetableIdsResolved) {
+        mutableStateOf(uiState.selectedTimetableIdsResolved)
+    }
+    var exportViewAll by remember(uiState.settings.viewAllTimetables) {
+        mutableStateOf(uiState.settings.viewAllTimetables)
+    }
+    val exportSelectedTimetables = remember(
+        availableTimetables,
+        exportSelectedIds,
+        exportViewAll,
+        uiState.activeTimetable?.id,
+    ) {
+        resolveSelectedTimetables(
+            allActiveTimetables = availableTimetables,
+            selectedTimetableIds = exportSelectedIds,
+            viewAllTimetables = exportViewAll,
+            fallbackActiveTimetableId = uiState.activeTimetable?.id,
+        )
+    }
+    val resolvedWindows = remember(
+        exportSelectedTimetables,
+        uiState.store.records,
+        uiState.store.holidays,
+        uiState.settings,
+    ) {
+        exportSelectedTimetables.map { tt ->
+            ExportRangeResolver.resolveWindow(
+                timetable = tt,
+                records = uiState.store.records,
+                holidays = uiState.store.holidays,
+                settings = uiState.settings,
+            )
+        }
+    }
+
+    fun launchReportWrite(uri: Uri?, isPdf: Boolean) {
+        if (uri == null) return
+        if (exportSelectedTimetables.isEmpty()) {
+            successMessage = null
+            errorMessage = "Select at least one timetable to export."
+            return
+        }
+        isExportingReport = true
+        errorMessage = null
+        successMessage = null
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val exportData = AttendanceExportBuilder.build(
+                        selectedTimetables = exportSelectedTimetables,
+                        records = uiState.store.records,
+                        holidays = uiState.store.holidays,
+                        settings = uiState.settings,
+                        subjects = uiState.store.subjects,
+                        teachers = uiState.store.teachers,
+                    )
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        if (isPdf) {
+                            PdfAttendanceExporter.export(exportData, stream)
+                        } else {
+                            CsvAttendanceExporter.export(exportData, stream)
+                        }
+                    } ?: error("Unable to open destination file.")
+                }
+            }
+            isExportingReport = false
+            result.onSuccess {
+                val folderName = extractBackupFolderName(context, uri)
+                val label = if (isPdf) "PDF" else "CSV"
+                errorMessage = null
+                successMessage = "$label exported to $folderName"
+            }.onFailure { err ->
+                val label = if (isPdf) "PDF" else "CSV"
+                successMessage = null
+                errorMessage = "Could not export $label: ${err.message}"
+            }
+        }
+    }
+
+    val createCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        launchReportWrite(uri = uri, isPdf = false)
+    }
+
+    val createPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+        launchReportWrite(uri = uri, isPdf = true)
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -161,7 +274,11 @@ fun BackupRestoreDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = if (isRestoreMode) "Restore Local Backup" else "Create Local Backup",
+                        text = when (dialogMode) {
+                            BackupDialogMode.BACKUP_JSON -> "Create Local Backup"
+                            BackupDialogMode.RESTORE_JSON -> "Restore Local Backup"
+                            BackupDialogMode.EXPORT_REPORT -> "Export Attendance"
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -192,9 +309,9 @@ fun BackupRestoreDialog(
                 ) {
                     BackupModeChip(
                         label = "Export Backup",
-                        selected = !isRestoreMode,
+                        selected = dialogMode == BackupDialogMode.BACKUP_JSON,
                         onClick = {
-                            isRestoreMode = false
+                            dialogMode = BackupDialogMode.BACKUP_JSON
                             errorMessage = null
                             successMessage = null
                             jsonText = onGenerateBackupJson()
@@ -202,10 +319,19 @@ fun BackupRestoreDialog(
                     )
                     BackupModeChip(
                         label = "Import / Restore",
-                        selected = isRestoreMode,
+                        selected = dialogMode == BackupDialogMode.RESTORE_JSON,
                         onClick = {
-                            isRestoreMode = true
+                            dialogMode = BackupDialogMode.RESTORE_JSON
                             jsonText = ""
+                            errorMessage = null
+                            successMessage = null
+                        },
+                    )
+                    BackupModeChip(
+                        label = "Export CSV / PDF",
+                        selected = dialogMode == BackupDialogMode.EXPORT_REPORT,
+                        onClick = {
+                            dialogMode = BackupDialogMode.EXPORT_REPORT
                             errorMessage = null
                             successMessage = null
                         },
@@ -215,10 +341,13 @@ fun BackupRestoreDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = if (isRestoreMode) {
-                        "Choose a JSON backup file or paste your JSON backup below to restore timetables, historical attendance records, and settings."
-                    } else {
-                        "Save a JSON backup file to your device or copy it below. It includes active and archived timetables, logs, holidays, and settings."
+                    text = when (dialogMode) {
+                        BackupDialogMode.BACKUP_JSON ->
+                            "Save a JSON backup file to your device or copy it below. It includes active and archived timetables, logs, holidays, and settings."
+                        BackupDialogMode.RESTORE_JSON ->
+                            "Choose a JSON backup file or paste your JSON backup below to restore timetables, historical attendance records, and settings."
+                        BackupDialogMode.EXPORT_REPORT ->
+                            "Export a formatted CSV spreadsheet or A4 PDF attendance report for the selected timetable scope."
                     },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = palette.textSecondary,
@@ -268,127 +397,272 @@ fun BackupRestoreDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = jsonText,
-                    onValueChange = { if (isRestoreMode) jsonText = it },
-                    readOnly = !isRestoreMode,
-                    placeholder = {
-                        if (isRestoreMode) {
-                            Text("Paste backup JSON here...", color = palette.textMuted)
+                if (dialogMode == BackupDialogMode.EXPORT_REPORT) {
+                    MultiTimetableSelector(
+                        activeTimetables = availableTimetables,
+                        selectedTimetables = exportSelectedTimetables,
+                        viewAllTimetables = exportViewAll,
+                        onSelectSingle = { ttId ->
+                            exportViewAll = false
+                            exportSelectedIds = setOf(ttId)
+                        },
+                        onToggleTimetable = { ttId ->
+                            val currentIds = if (exportViewAll) {
+                                availableTimetables.mapTo(linkedSetOf()) { it.id }
+                            } else {
+                                exportSelectedIds.toMutableSet()
+                            }
+                            if (ttId in currentIds) {
+                                if (currentIds.size > 1) {
+                                    currentIds.remove(ttId)
+                                }
+                            } else {
+                                currentIds.add(ttId)
+                            }
+                            exportViewAll = currentIds.size == availableTimetables.size && availableTimetables.size >= 2
+                            exportSelectedIds = currentIds
+                        },
+                        onToggleViewAll = { all ->
+                            exportViewAll = all
+                            if (all) {
+                                exportSelectedIds = availableTimetables.mapTo(linkedSetOf()) { it.id }
+                            } else {
+                                val fallback = uiState.activeTimetable?.id
+                                    ?: availableTimetables.firstOrNull()?.id
+                                exportSelectedIds = if (fallback != null) setOf(fallback) else emptySet()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceSubtle)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val scopeLabel = when {
+                                exportSelectedTimetables.isEmpty() -> "No active timetable"
+                                exportSelectedTimetables.size == 1 -> exportSelectedTimetables.single().name
+                                else -> "${exportSelectedTimetables.size} timetables selected"
+                            }
+                            Text(
+                                text = scopeLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = palette.textPrimary,
+                            )
+                            val activeWindows = resolvedWindows.filter { it.hasRange }
+                            val rangeSummary = if (activeWindows.isEmpty()) {
+                                "No attendance entries in current scope"
+                            } else {
+                                val distinct = activeWindows.map { "${it.startDate} to ${it.endDate}" }.distinct()
+                                if (distinct.size == 1) {
+                                    "Range: ${distinct.single()}"
+                                } else {
+                                    activeWindows.joinToString("\n") {
+                                        "${it.timetable.name}: ${it.startDate} to ${it.endDate}"
+                                    }
+                                }
+                            }
+                            Text(
+                                text = rangeSummary,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = palette.textSecondary,
+                            )
                         }
-                    },
-                    textStyle = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = palette.textPrimary,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = palette.surfaceSubtle,
-                        unfocusedContainerColor = palette.surfaceSubtle,
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.border,
-                        cursorColor = palette.accent,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = true)
-                        .heightIn(min = 180.dp, max = 320.dp),
-                )
+                    }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!isRestoreMode) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         OutlinedButton(
                             onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("AttendEase Backup", jsonText))
-                                errorMessage = null
-                                successMessage = "Backup JSON copied to clipboard."
+                                createCsvLauncher.launch("AttendEase-Attendance-${LocalDate.now()}.csv")
                             },
+                            enabled = !isExportingReport && exportSelectedTimetables.isNotEmpty(),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, palette.border),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
+                                imageVector = Icons.Rounded.FileDownload,
                                 contentDescription = null,
                                 tint = palette.textPrimary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Copy JSON",
+                                text = "Export CSV",
                                 color = palette.textPrimary,
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                val fileName = "attendease_backup_${LocalDate.now()}.json"
-                                createDocumentLauncher.launch(fileName)
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileDownload,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Save JSON File",
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = {
-                                openDocumentLauncher.launch(
-                                    arrayOf("application/json", "text/plain", "*/*"),
-                                )
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, palette.accent),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileUpload,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Choose File",
-                                color = palette.accent,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         Button(
-                            onClick = ::prepareRestoreFromEditor,
+                            onClick = {
+                                createPdfLauncher.launch("AttendEase-Attendance-${LocalDate.now()}.pdf")
+                            },
+                            enabled = !isExportingReport && exportSelectedTimetables.isNotEmpty(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
                                 contentColor = palette.onAccent,
                             ),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Restore,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            if (isExportingReport) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = palette.onAccent,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Restore Data",
+                                text = if (isExportingReport) "Exporting..." else "Export PDF",
                                 fontWeight = FontWeight.Bold,
                             )
+                        }
+                    }
+                } else {
+                    val isRestore = dialogMode == BackupDialogMode.RESTORE_JSON
+                    OutlinedTextField(
+                        value = jsonText,
+                        onValueChange = { if (isRestore) jsonText = it },
+                        readOnly = !isRestore,
+                        placeholder = {
+                            if (isRestore) {
+                                Text("Paste backup JSON here...", color = palette.textMuted)
+                            }
+                        },
+                        textStyle = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = palette.textPrimary,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = palette.surfaceSubtle,
+                            unfocusedContainerColor = palette.surfaceSubtle,
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            cursorColor = palette.accent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = true)
+                            .heightIn(min = 180.dp, max = 320.dp),
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (!isRestore) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("AttendEase Backup", jsonText))
+                                    errorMessage = null
+                                    successMessage = "Backup JSON copied to clipboard."
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Copy JSON",
+                                    color = palette.textPrimary,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    val fileName = "attendease_backup_${LocalDate.now()}.json"
+                                    createDocumentLauncher.launch(fileName)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Save JSON File",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    openDocumentLauncher.launch(
+                                        arrayOf("application/json", "text/plain", "*/*"),
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, palette.accent),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileUpload,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Choose File",
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Button(
+                                onClick = ::prepareRestoreFromEditor,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.onAccent,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Restore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Restore Data",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }

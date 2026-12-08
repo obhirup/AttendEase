@@ -70,6 +70,7 @@ fun LogEditDialog(
     record: AttendanceRecord,
     defaultLateWeight: Double,
     usePointsSystem: Boolean,
+    subjectName: String = session.subject,
     inheritedCancelledGrant: Boolean = false,
     isSubjectGrantExcluded: Boolean = false,
     onDismiss: () -> Unit,
@@ -114,7 +115,7 @@ fun LogEditDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = session.subject,
+                            text = subjectName,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,

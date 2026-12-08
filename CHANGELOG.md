@@ -5,6 +5,16 @@ All notable changes to AttendEase are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0-beta] - 2026-12-08
+
+### Added
+- **GitHub Releases OTA Updater:** Added built-in semantic pre-release/stable version comparison, once-per-day launch checks, a one-time update prompt dialog, connectivity status feedback (`NoInternet` / `GithubUnreachable`), and a dedicated **Settings -> Update** section.
+- **CSV & PDF Attendance Export:** Added timetable-scoped RFC-4180 UTF-8 CSV and paginated A4 PDF report generation under **Settings -> Backup & Export**, honoring schedule bounds, holiday grants, cancelled days, and excluded subjects.
+- **Native Home Screen Widgets:** Added **Today's Schedule** (scrollable class list with one-tap Present/Absent marking), **Attendance Overview** (tier-colored progress ring, 2x2 stat grid, pill breakdown bar), and **Activity Heatmap** (3-row horizontal resizable grid with month/year window paging), configurable via live `RemoteViews` preview in `WidgetConfigActivity`.
+
+### Changed
+- **Dashboard `Overall Attendance` Alignment:** Unified the Dashboard **Overall Attendance** card styling with the home screen **Attendance Overview** widget (symmetrical header/ring proportions, tinted 2x2 stat tiles, pill-rounded 3-segment breakdown bar, unified muted red below-target tokens across **Overall Attendance** and **Subject Breakdown**, and single-timetable Dashboard scoping).
+
 ## [0.3.8-beta] - 2026-12-08
 
 ### Added

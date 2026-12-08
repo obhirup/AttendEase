@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.obhirup.attendease.widget.WidgetConfigActivity"
+    android:description="@string/widget_attendance_overview_description"
+    android:initialLayout="@layout/widget_attendance_overview_tall"
+    android:maxResizeHeight="260dp"
+    android:minHeight="180dp"
+    android:minResizeHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minWidth="180dp"
+    android:previewImage="@drawable/widget_preview_overview_thumb"
+    android:previewLayout="@layout/widget_attendance_overview_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellHeight="3"
+    android:targetCellWidth="3"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

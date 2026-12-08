@@ -1,0 +1,61 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="220dp"
+    android:height="135dp"
+    android:viewportWidth="220"
+    android:viewportHeight="135">
+    <!-- Outer container -->
+    <path
+        android:fillColor="#FF18181F"
+        android:pathData="M16,0 L204,0 A16,16 0 0,1 220,16 L220,119 A16,16 0 0,1 204,135 L16,135 A16,16 0 0,1 0,119 L0,16 A16,16 0 0,1 16,0 Z" />
+    <!-- Header bars -->
+    <path
+        android:fillColor="#FFF3F4F6"
+        android:pathData="M12,13 L72,13 A2,2 0 0,1 74,15 L74,17 A2,2 0 0,1 72,19 L12,19 A2,2 0 0,1 10,17 L10,15 A2,2 0 0,1 12,13 Z" />
+    <path
+        android:fillColor="#FF9CA3AF"
+        android:pathData="M138,14 L208,14 A1.5,1.5 0 0,1 209.5,15.5 L209.5,16.5 A1.5,1.5 0 0,1 208,18 L138,18 A1.5,1.5 0 0,1 136.5,16.5 L136.5,15.5 A1.5,1.5 0 0,1 138,14 Z" />
+    <!-- Ring track -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,39 A28,28 0 1,1 42.99,39 Z"
+        android:strokeColor="#2E9CA3AF"
+        android:strokeWidth="6.5" />
+    <!-- Ring active 82% -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43,39 A28,28 0 1,1 18,54.5"
+        android:strokeColor="#FF4ADE80"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.5" />
+    <!-- Status line -->
+    <path
+        android:fillColor="#FF4ADE80"
+        android:pathData="M86,33 L136,33 A2,2 0 0,1 138,35 L138,37 A2,2 0 0,1 136,39 L86,39 A2,2 0 0,1 84,37 L84,35 A2,2 0 0,1 86,33 Z" />
+    <!-- 2x2 Tiles -->
+    <path
+        android:fillColor="#FF24242E"
+        android:pathData="M91,45 L139,45 A7,7 0 0,1 146,52 L146,70 A7,7 0 0,1 139,77 L91,77 A7,7 0 0,1 84,70 L84,52 A7,7 0 0,1 91,45 Z" />
+    <path
+        android:fillColor="#FF222C2A"
+        android:pathData="M158,45 L203,45 A7,7 0 0,1 210,52 L210,70 A7,7 0 0,1 203,77 L158,77 A7,7 0 0,1 151,70 L151,52 A7,7 0 0,1 158,45 Z"
+        android:strokeColor="#384ADE80"
+        android:strokeWidth="0.75" />
+    <path
+        android:fillColor="#FF2E2226"
+        android:pathData="M91,82 L139,82 A7,7 0 0,1 146,89 L146,107 A7,7 0 0,1 139,114 L91,114 A7,7 0 0,1 84,107 L84,89 A7,7 0 0,1 91,82 Z"
+        android:strokeColor="#38F87171"
+        android:strokeWidth="0.75" />
+    <path
+        android:fillColor="#FF24242E"
+        android:pathData="M158,82 L203,82 A7,7 0 0,1 210,89 L210,107 A7,7 0 0,1 203,114 L158,114 A7,7 0 0,1 151,107 L151,89 A7,7 0 0,1 158,82 Z" />
+    <!-- Bottom bar -->
+    <path
+        android:fillColor="#FF4ADE80"
+        android:pathData="M13,121 L156,121 L156,127 L13,127 A3,3 0 0,1 13,121 Z" />
+    <path
+        android:fillColor="#FFF87171"
+        android:pathData="M158,121 L191,121 L191,127 L158,127 Z" />
+    <path
+        android:fillColor="#FF9CA3AF"
+        android:pathData="M193,121 L207,121 A3,3 0 0,1 207,127 L193,127 Z" />
+</vector>

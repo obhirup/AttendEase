@@ -64,17 +64,57 @@ data class AppPalette(
             AppColors.PureBlack.copy(alpha = if (isDark) 0.30f else 0.08f)
         }
 
+    val ringTrackColor: Color
+        get() = textSecondary.copy(alpha = if (isDark) 0.18f else 0.16f)
+
+    val statTileConductedFill: Color
+        get() = if (isDark) {
+            AppColors.PureWhite.copy(alpha = if (amoledMode) 0.09f else 0.07f).compositeOver(surfaceSubtle)
+        } else {
+            AppColors.PureWhite.copy(alpha = 0.78f).compositeOver(surfaceSubtle)
+        }
+
+    val statTilePresentFill: Color
+        get() = if (monochromeMode) {
+            surfaceSubtle
+        } else {
+            present.copy(alpha = if (isDark) 0.12f else 0.10f).compositeOver(surfaceSubtle)
+        }
+
+    val statTileAbsentFill: Color
+        get() = if (monochromeMode) {
+            surfaceSubtle
+        } else {
+            absent.copy(alpha = if (isDark) 0.12f else 0.10f).compositeOver(surfaceSubtle)
+        }
+
+    val statTileCancelledFill: Color
+        get() = if (isDark) {
+            textMuted.copy(alpha = if (amoledMode) 0.12f else 0.10f).compositeOver(background)
+        } else {
+            textMuted.copy(alpha = 0.14f).compositeOver(surfaceSubtle)
+        }
+
     val statTileConductedBorder: Color
-        get() = textPrimary.copy(alpha = if (isDark) 0.22f else 0.18f)
+        get() = textPrimary.copy(alpha = if (isDark) 0.14f else 0.10f)
 
     val statTilePresentBorder: Color
-        get() = if (monochromeMode) textSecondary.copy(alpha = 0.36f) else present.copy(alpha = 0.40f)
+        get() = if (monochromeMode) textSecondary.copy(alpha = 0.13f) else present.copy(alpha = 0.22f)
 
     val statTileAbsentBorder: Color
-        get() = if (monochromeMode) textMuted.copy(alpha = 0.42f) else absent.copy(alpha = 0.40f)
+        get() = if (monochromeMode) textMuted.copy(alpha = 0.14f) else absent.copy(alpha = 0.22f)
 
     val statTileCancelledBorder: Color
-        get() = textMuted.copy(alpha = 0.38f)
+        get() = textMuted.copy(alpha = if (isDark) 0.18f else 0.20f)
+
+    val breakdownPresentColor: Color
+        get() = if (monochromeMode) textPrimary else present
+
+    val breakdownAbsentColor: Color
+        get() = if (monochromeMode) textSecondary else absent
+
+    val breakdownCancelledColor: Color
+        get() = if (monochromeMode) textMuted else textSecondary
 
     fun animDurationMillis(defaultMillis: Int): Int = if (animationsEnabled) defaultMillis else 0
 

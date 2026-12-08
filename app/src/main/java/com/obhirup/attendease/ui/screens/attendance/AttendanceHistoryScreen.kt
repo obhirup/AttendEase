@@ -408,11 +408,16 @@ fun AttendanceHistoryScreen(
             subjects = uiState.store.subjects,
             timetables = uiState.store.timetables,
         )
+        val resolvedSubjectName = uiState.findSubject(
+            subjectId = session.subjectId,
+            subjectName = record.subject.ifBlank { session.subject },
+        )?.name ?: session.subject
         LogEditDialog(
             session = session,
             record = record,
             defaultLateWeight = uiState.settings.lateWeight,
             usePointsSystem = uiState.settings.usePointsSystem,
+            subjectName = resolvedSubjectName,
             inheritedCancelledGrant = inheritedCancelledGrant,
             isSubjectGrantExcluded = isSubjectGrantExcluded,
             onDismiss = { editingPair = null },

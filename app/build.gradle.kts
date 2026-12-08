@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -26,8 +27,22 @@ android {
         applicationId = "com.obhirup.attendease"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.3.8-beta"
+        versionCode = 8
+        versionName = "0.4.0-beta"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_OTA_UPDATER", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"foss\"")
+        }
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_OTA_UPDATER", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"github\"")
+        }
     }
 
     signingConfigs {
@@ -54,6 +69,9 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            vcsInfo {
+                include = false
+            }
         }
     }
 
@@ -64,6 +82,12 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     packaging {
@@ -85,6 +109,11 @@ kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
+}
+
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
 
 dependencies {

@@ -163,6 +163,7 @@ fun AttendanceHeatmap(
     usePointsSystem: Boolean,
     modifier: Modifier = Modifier,
     initialYear: Int = LocalDate.now().year,
+    focusNonce: Int = 0,
     referenceDate: LocalDate = LocalDate.now(),
     settings: AppSettings? = null,
     holidays: List<Holiday> = emptyList(),
@@ -175,8 +176,17 @@ fun AttendanceHeatmap(
     val density = LocalDensity.current
     val hostView = LocalView.current
 
-    var yearState by remember(initialYear) {
-        mutableStateOf(HeatmapYearState(year = initialYear, landing = HeatmapYearLanding.CURRENT_WEEK))
+    var yearState by remember(initialYear, focusNonce) {
+        mutableStateOf(
+            HeatmapYearState(
+                year = initialYear,
+                landing = if (initialYear == referenceDate.year) {
+                    HeatmapYearLanding.CURRENT_WEEK
+                } else {
+                    HeatmapYearLanding.END_OF_YEAR
+                },
+            ),
+        )
     }
     var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
     val detailDateFmt = remember { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault()) }

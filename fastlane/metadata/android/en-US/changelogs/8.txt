@@ -1,0 +1,5 @@
+v0.4.0-beta
+- Added Today's Schedule, Attendance Overview, and Activity Heatmap home screen widgets with live customization preview.
+- Added CSV and paginated A4 PDF attendance report export under Backup & Export.
+- Added built-in GitHub Releases update checking and Settings -> Update.
+- Polished Dashboard Overall Attendance ring symmetry, tinted 2x2 stat tiles, pill breakdown bar, and single-timetable scoping.

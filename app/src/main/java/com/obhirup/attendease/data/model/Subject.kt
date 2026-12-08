@@ -58,3 +58,30 @@ data class Subject(
         }
     }
 }
+
+/**
+ * Resolves the canonical [Subject.name] for a session or record using [subjectId] first and
+ * case-insensitive [fallbackName] match second, returning [fallbackName] if no match exists.
+ */
+fun resolveSubjectDisplayName(
+    subjectId: String?,
+    fallbackName: String,
+    subjects: List<Subject>,
+): String {
+    if (!subjectId.isNullOrEmpty()) {
+        subjects.firstOrNull { it.id == subjectId }
+            ?.name
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+    }
+    val trimmedFallback = fallbackName.trim()
+    if (trimmedFallback.isNotEmpty()) {
+        subjects.firstOrNull { it.name.trim().equals(trimmedFallback, ignoreCase = true) }
+            ?.name
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+    }
+    return fallbackName
+}

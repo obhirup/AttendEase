@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.obhirup.attendease.AttendEaseApp
+import com.obhirup.attendease.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +42,9 @@ class BootRescheduleReceiver : BroadcastReceiver() {
                     settings = settings,
                     holidays = store.holidays,
                     additionalTimetables = store.timetables.filter { !it.isArchived },
+                    subjects = store.subjects,
                 )
+                WidgetUpdater.refreshAll(appContext)
             } finally {
                 pendingResult.finish()
             }
@@ -52,6 +55,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
         private val SUPPORTED_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,

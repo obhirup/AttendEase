@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -42,6 +43,7 @@ data class SettingsMenuItem(
     val subtitle: String? = null,
     val iconColor: Color? = null,
     val trailingBadge: String? = null,
+    val showIndicatorDot: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -124,6 +126,15 @@ private fun SettingsMenuTileCard(
                 }
             }
             Spacer(modifier = Modifier.width(6.dp))
+            if (item.showIndicatorDot) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(resolvedAccent),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             if (item.trailingBadge != null) {
                 val badgeShape = RoundedCornerShape(8.dp)
                 Box(

@@ -9,7 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,15 +47,18 @@ fun AttendanceProgressRing(
     strokeWidth: Dp = 10.dp,
     subtitle: String? = null,
     subtitleUnit: String? = null,
+    goalRequired: Double? = null,
 ) {
     val palette = LocalAppPalette.current
     val isBelowPar = percentage < minimumRequired
-    val activeColor = if (isBelowPar) palette.alert else palette.accent
-    val trackColor = when {
-        isBelowPar -> palette.alertBg
-        palette.isDark -> palette.border
-        else -> palette.surfaceSubtle
+    val isAboveGoal = goalRequired != null && percentage >= goalRequired
+    val activeColor = when {
+        palette.monochromeMode -> palette.textPrimary
+        isBelowPar -> palette.absent
+        isAboveGoal -> palette.present
+        else -> palette.accent
     }
+    val trackColor = palette.ringTrackColor
 
     val clampedPct = percentage.coerceIn(0.0, 100.0)
     val targetProgress = (clampedPct / 100.0).toFloat()
@@ -72,14 +76,16 @@ fun AttendanceProgressRing(
     val fontScale = LocalDensity.current.fontScale
 
     BoxWithConstraints(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .aspectRatio(1f),
         contentAlignment = Alignment.Center,
     ) {
         val effectiveDiameter = minOf(maxWidth, maxHeight)
-        val innerDiameter = (effectiveDiameter - strokeWidth * 2f).coerceAtLeast(36.dp)
+        val innerDiameter = (effectiveDiameter - strokeWidth * 2f - 2.dp).coerceAtLeast(36.dp)
         // Leave generous clear air inside the circular stroke so wide labels like "100.0%" never touch the arc
-        val safeTextMaxWidth = innerDiameter * 0.88f
-        val safeSubtitleMaxWidth = innerDiameter * 0.82f
+        val safeTextMaxWidth = innerDiameter * 0.86f
+        val safeSubtitleMaxWidth = innerDiameter * 0.80f
         val innerGap = if (effectiveDiameter < 130.dp) 1.5.dp else 4.dp
 
         val basePctSp = (innerDiameter.value * 0.19f / fontScale.coerceAtLeast(1f)).coerceIn(10.5f, 26f)
@@ -91,10 +97,11 @@ fun AttendanceProgressRing(
             mutableFloatStateOf(baseSubSp)
         }
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.size(effectiveDiameter)) {
             val strokePx = strokeWidth.toPx()
-            val diameter = this.size.minDimension - strokePx
-            val topLeftOffset = Offset(strokePx / 2f, strokePx / 2f)
+            val inset = strokePx / 2f + 1.dp.toPx()
+            val diameter = (this.size.minDimension - inset * 2f).coerceAtLeast(1f)
+            val topLeftOffset = Offset(inset, inset)
             val arcSize = Size(diameter, diameter)
 
             drawArc(
@@ -139,13 +146,14 @@ fun AttendanceProgressRing(
                     fontSize = pctFontSp.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
                 ),
-                color = if (isBelowPar) palette.alert else palette.textPrimary,
+                color = palette.textPrimary,
             )
             if (!subtitle.isNullOrEmpty()) {
                 Spacer(modifier = Modifier.height(innerGap))
                 val subtitleColor = when {
-                    isBelowPar -> palette.alert
+                    isBelowPar && !palette.monochromeMode -> palette.absent
                     palette.isDark -> palette.textMuted
                     else -> palette.textSecondary
                 }

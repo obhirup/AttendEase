@@ -62,6 +62,7 @@ import com.obhirup.attendease.ui.screens.routine.CopyRoutineDialog
 import com.obhirup.attendease.ui.screens.routine.ManageTimetablesDialog
 import com.obhirup.attendease.ui.screens.routine.RoutineCalendarView
 import com.obhirup.attendease.ui.screens.routine.RoutineScreen
+import com.obhirup.attendease.ui.screens.settings.AppUpdateDialog
 import com.obhirup.attendease.ui.screens.settings.BackupRestoreDialog
 import com.obhirup.attendease.ui.screens.settings.SettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.AppIconNavigationScreen
@@ -74,6 +75,7 @@ import com.obhirup.attendease.ui.screens.settings.submenus.HolidaysSettingsScree
 import com.obhirup.attendease.ui.screens.settings.submenus.NotificationsSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.PersonalizationSettingsScreen
 import com.obhirup.attendease.ui.screens.settings.submenus.TimetableSettingsScreen
+import com.obhirup.attendease.ui.screens.settings.submenus.UpdateSettingsScreen
 import com.obhirup.attendease.ui.state.AppTab
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.state.AttendEaseViewModel
@@ -113,6 +115,7 @@ private enum class SettingsOverlayRoute {
     HOLIDAYS,
     REMINDERS,
     FOCUS,
+    UPDATE,
 }
 
 @Composable
@@ -120,6 +123,8 @@ fun HomeNavigationScreen(
     uiState: AttendEaseUiState,
     viewModel: AttendEaseViewModel,
     notificationResetNonce: Int = 0,
+    heatmapFocusYear: Int? = null,
+    heatmapFocusNonce: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
@@ -436,9 +441,9 @@ fun HomeNavigationScreen(
                         uiState = uiState,
                         onReportVerticalOverflow = reportScrollable,
                         onOpenHistory = { showHistoryOverlay = true },
-                        onSelectSingleTimetable = viewModel::switchActiveTimetable,
-                        onToggleSelectedTimetable = viewModel::toggleSelectedTimetable,
-                        onToggleViewAllTimetables = viewModel::setViewAllTimetables,
+                        onSelectTimetable = viewModel::selectDashboardTimetable,
+                        heatmapFocusYear = heatmapFocusYear,
+                        heatmapFocusNonce = heatmapFocusNonce,
                     )
                     AppTab.SETTINGS -> SettingsScreen(
                         onOpenAttendance = {
@@ -457,6 +462,11 @@ fun HomeNavigationScreen(
                             showBackupRestoreDialog = true
                         },
                         onReportVerticalOverflow = reportScrollable,
+                        showUpdateOption = uiState.updateState.isSupported,
+                        hasAvailableUpdate = uiState.updateState.hasAvailableUpdate,
+                        onOpenUpdate = {
+                            settingsBackStack = listOf(SettingsOverlayRoute.UPDATE)
+                        },
                     )
                 }
             }
@@ -806,6 +816,29 @@ fun HomeNavigationScreen(
             )
         }
 
+        if (uiState.updateState.isSupported) {
+            PredictiveBackOverlay(
+                visible = SettingsOverlayRoute.UPDATE in settingsBackStack,
+                canHandleBack = canHandleSettingsBack &&
+                    topSettingsRoute == SettingsOverlayRoute.UPDATE,
+                childKey = SettingsOverlayRoute.UPDATE,
+                channel = rootChannel,
+                onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                UpdateSettingsScreen(
+                    updateState = uiState.updateState,
+                    onBack = { settingsBackStack = settingsBackStack.dropLast(1) },
+                    onCheckForUpdates = viewModel::checkForUpdatesManually,
+                    onDownloadAndInstall = viewModel::startUpdateDownload,
+                    onInstallDownloaded = viewModel::installDownloadedUpdate,
+                    onOpenUnknownSourcesSettings = viewModel::openUnknownSourcesSettings,
+                    onToggleAutoCheck = viewModel::setAutoCheckUpdates,
+                    onToggleIncludeBeta = viewModel::setIncludeBetaUpdates,
+                )
+            }
+        }
+
         PredictiveBackOverlay(
             visible = showSubjectsTeachersOverlay,
             canHandleBack = !showHistoryOverlay,
@@ -881,8 +914,24 @@ fun HomeNavigationScreen(
         }
     }
 
+    if (uiState.updateState.isSupported && uiState.updateState.showUpdateDialog) {
+        val availableRelease = uiState.updateState.availableRelease
+        if (availableRelease != null) {
+            AppUpdateDialog(
+                updateState = uiState.updateState,
+                release = availableRelease,
+                onUpdateClick = viewModel::startUpdateDownload,
+                onInstallClick = viewModel::installDownloadedUpdate,
+                onOpenUnknownSourcesSettings = viewModel::openUnknownSourcesSettings,
+                onLaterClick = viewModel::dismissUpdateDialogLater,
+                onSkipVersionClick = viewModel::skipAvailableUpdate,
+            )
+        }
+    }
+
     if (showBackupRestoreDialog) {
         BackupRestoreDialog(
+            uiState = uiState,
             onDismiss = { showBackupRestoreDialog = false },
             onGenerateBackupJson = viewModel::generateBackupJson,
             onRestoreBackup = viewModel::restoreBackup,

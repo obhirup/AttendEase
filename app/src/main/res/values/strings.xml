@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AttendEase</string>
+    <string name="widget_today_schedule_name">Today\'s Schedule</string>
+    <string name="widget_today_schedule_description">Scrollable daily class list with one-tap Present and Absent marking.</string>
+    <string name="widget_attendance_overview_name">Attendance Overview</string>
+    <string name="widget_attendance_overview_description">Current attendance percentage, conducted count, and safe skip status.</string>
+    <string name="widget_activity_heatmap_name">Activity Heatmap</string>
+    <string name="widget_activity_heatmap_description">Windowed attendance heatmap with month and year paging.</string>
 </resources>

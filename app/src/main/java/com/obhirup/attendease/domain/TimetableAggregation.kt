@@ -8,6 +8,7 @@ import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Timetable
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Immutable
 data class TimetableSelectionState(
@@ -166,8 +167,8 @@ private fun computeWeightedThreshold(
         tt.id to resolver(tt, globalDefault)
     }
     val values = perTimetable.values
-    val hasMixed = abs(values.max() - values.min()) > 1e-6
-    val effective = when {
+    val hasMixed = abs(values.max() - values.min()) > 1e-4
+    val rawEffective = when {
         !hasMixed -> values.first()
         totalConducted == 0 -> globalDefault
         else -> {
@@ -178,6 +179,8 @@ private fun computeWeightedThreshold(
             weightedSum / totalConducted.toDouble()
         }
     }
+    val roundedInt = rawEffective.roundToInt().toDouble()
+    val effective = if (abs(rawEffective - roundedInt) < 1e-4) roundedInt else rawEffective
     return WeightedThresholdResult(
         effectivePercent = effective,
         hasMixed = hasMixed,

@@ -1,0 +1,24 @@
+AttendEase is an offline-first Android attendance and weekly timetable tracker built with Kotlin and Jetpack Compose. It helps students track daily class attendance, manage semester timetables, monitor subject thresholds, and predict safe bunks with zero telemetry and zero ads.
+
+Key Features:
+
+Daily Attendance and Holidays
+- Mark timetable sessions as Present, Late, Absent, or Cancelled, individually or as a full Day Cancelled action.
+- Configure optional weighted late points, recurring weekly off days, custom holidays, and per-holiday or per-cancellation attendance granting.
+- Backfill or edit historical attendance logs from both the Daily view and History screens.
+
+Timetable Management
+- Maintain multiple timetables across semesters or lab batches, archive older timetables, and view Single, Selected, or All active timetables together.
+- Browse Mon-Sun day tabs or a scrollable weekly calendar grid, with multi-select batch copy and delete.
+- Organize subjects and teachers alphabetically with category icons, initials, custom local teacher photos, and per-subject attendance exclusion.
+
+Dashboard, Analytics, and Home Screen Widgets
+- Track overall attendance percentage against per-timetable Minimum and Goal targets with a 2x2 status grid (Conducted, Present, Absent, Cancelled) and breakdown bar.
+- Calculate how many classes you can safely skip or must attend consecutively with the Bunk Predictor and Goal Tracker.
+- Explore attendance across a full-year Activity Heatmap and browse logs by List, Heatmap, or Calendar views.
+- Add native Today's Schedule, Attendance Overview, and Activity Heatmap home screen widgets with live preview customization for theme, background opacity, and timetable scope.
+
+Export, Updates, and Offline Privacy
+- Export timetable-scoped CSV spreadsheets and paginated A4 PDF attendance reports alongside portable JSON backups.
+- Check for app updates directly from GitHub Releases in Settings -> Update.
+- Customize System, Light, Dark, or AMOLED themes, 6 accent colors, Focus toggles, and adaptive launcher icons.

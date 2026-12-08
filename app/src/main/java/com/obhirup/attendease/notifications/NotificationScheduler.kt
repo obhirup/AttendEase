@@ -10,7 +10,9 @@ import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.Holiday
+import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.data.model.resolveSubjectDisplayName
 import com.obhirup.attendease.domain.HolidayPolicy
 import com.obhirup.attendease.domain.TimetableBoundsEngine
 import com.obhirup.attendease.ui.state.AppTab
@@ -73,6 +75,7 @@ object NotificationScheduler {
         holidays: List<Holiday>,
         horizonDays: Int = DEFAULT_HORIZON_DAYS,
         now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
+        subjects: List<Subject> = emptyList(),
     ): List<ScheduledReminderTrigger> {
         if ((!settings.enableClassReminder && !settings.enableMissedClassReminder) ||
             activeTimetable == null ||
@@ -120,6 +123,11 @@ object NotificationScheduler {
                 if (isOccurrenceMarked(records, session.id, dateStr)) {
                     continue
                 }
+                val displaySubject = resolveSubjectDisplayName(
+                    subjectId = session.subjectId,
+                    fallbackName = session.subject,
+                    subjects = subjects,
+                )
 
                 if (settings.enableClassReminder) {
                     val startDateTime = ZonedDateTime.of(
@@ -138,8 +146,8 @@ object NotificationScheduler {
                         triggers.add(
                             ScheduledReminderTrigger(
                                 alarmId = allocateUniqueId("start|${session.id}|$dateStr"),
-                                title = "Upcoming Class: ${session.subject}",
-                                body = "${session.subject} in $roomLabel $leadText (${session.startTimeFormatted}).",
+                                title = "Upcoming Class: $displaySubject",
+                                body = "$displaySubject in $roomLabel $leadText (${session.startTimeFormatted}).",
                                 triggerAtMillis = startDateTime.toInstant().toEpochMilli(),
                                 triggerDateTime = startDateTime,
                                 channelId = NotificationChannels.CLASS_CHANNEL_ID,
@@ -164,7 +172,7 @@ object NotificationScheduler {
                             ScheduledReminderTrigger(
                                 alarmId = allocateUniqueId("missed|${session.id}|$dateStr"),
                                 title = "Class Completed: Attendance Check",
-                                body = "Did you attend ${session.subject} at ${session.startTimeFormatted}? Tap to log your status.",
+                                body = "Did you attend $displaySubject at ${session.startTimeFormatted}? Tap to log your status.",
                                 triggerAtMillis = missedDateTime.toInstant().toEpochMilli(),
                                 triggerDateTime = missedDateTime,
                                 channelId = NotificationChannels.MISSED_CHANNEL_ID,
@@ -192,6 +200,7 @@ object NotificationScheduler {
         holidays: List<Holiday>,
         horizonDays: Int = DEFAULT_HORIZON_DAYS,
         now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
+        subjects: List<Subject> = emptyList(),
     ): List<ScheduledReminderTrigger> {
         val activeList = timetables.filter { !it.isArchived }.distinctBy { it.id }
         if (activeList.isEmpty()) return emptyList()
@@ -203,6 +212,7 @@ object NotificationScheduler {
                 holidays = holidays,
                 horizonDays = horizonDays,
                 now = now,
+                subjects = subjects,
             )
         }
         val combined = mutableListOf<ScheduledReminderTrigger>()
@@ -215,6 +225,7 @@ object NotificationScheduler {
                 holidays = holidays,
                 horizonDays = horizonDays,
                 now = now,
+                subjects = subjects,
             )
             for (trigger in ttTriggers) {
                 var candidate = trigger.alarmId
@@ -238,6 +249,7 @@ object NotificationScheduler {
         holidays: List<Holiday>,
         horizonDays: Int = DEFAULT_HORIZON_DAYS,
         additionalTimetables: List<Timetable> = emptyList(),
+        subjects: List<Subject> = emptyList(),
     ) {
         val appContext = context.applicationContext
         NotificationChannels.ensureCreated(appContext)
@@ -258,6 +270,7 @@ object NotificationScheduler {
                     holidays = holidays,
                     horizonDays = horizonDays,
                     now = now,
+                    subjects = subjects,
                 )
             } else {
                 computeScheduledTriggers(
@@ -267,6 +280,7 @@ object NotificationScheduler {
                     holidays = holidays,
                     horizonDays = horizonDays,
                     now = now,
+                    subjects = subjects,
                 )
             }
             if (triggers.isEmpty()) return
@@ -510,8 +524,18 @@ object NotificationScheduler {
         intent.removeExtra(EXTRA_OPEN_TAB)
         return when (target) {
             TAB_DAILY -> AppTab.DAILY
+            TAB_DASHBOARD -> AppTab.DASHBOARD
             else -> null
         }
+    }
+
+    fun consumeRequestedHeatmapYear(intent: Intent?): Int? {
+        val shouldFocus = intent?.getBooleanExtra(EXTRA_FOCUS_HEATMAP, false) == true
+        if (!shouldFocus) return null
+        val year = intent.getIntExtra(EXTRA_HEATMAP_YEAR, -1).takeIf { it in 1900..2100 }
+        intent.removeExtra(EXTRA_FOCUS_HEATMAP)
+        intent.removeExtra(EXTRA_HEATMAP_YEAR)
+        return year ?: java.time.LocalDate.now().year
     }
 
     const val ACTION_TRIGGER_REMINDER = "com.obhirup.attendease.ACTION_TRIGGER_REMINDER"
@@ -523,5 +547,8 @@ object NotificationScheduler {
     const val EXTRA_DATE_KEY = "extra_date_key"
     const val EXTRA_TIMETABLE_ID = "extra_timetable_id"
     const val EXTRA_OPEN_TAB = "extra_open_tab"
+    const val EXTRA_FOCUS_HEATMAP = "extra_focus_heatmap"
+    const val EXTRA_HEATMAP_YEAR = "extra_heatmap_year"
     const val TAB_DAILY = "daily"
+    const val TAB_DASHBOARD = "dashboard"
 }
