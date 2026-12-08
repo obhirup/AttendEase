@@ -11,6 +11,7 @@ data class Subject(
     val iconKey: String = "general",
     val imagePath: String? = null,
     val colorValue: Long? = null,
+    val excludeFromGrantAttendance: Boolean = false,
 ) {
     companion object {
         fun guessIconKey(subjectName: String): String {

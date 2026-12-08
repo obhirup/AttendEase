@@ -57,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
+import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.domain.TimetableBoundsEngine
 import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.domain.formatPointsBadgeText
 import com.obhirup.attendease.domain.pruneSelection
@@ -69,6 +71,7 @@ import com.obhirup.attendease.ui.components.AppTransitions
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
 import com.obhirup.attendease.ui.components.SessionTeacherBadge
 import com.obhirup.attendease.ui.components.SessionTimeRoomRow
+import com.obhirup.attendease.ui.components.TimetableIndicatorBadge
 import com.obhirup.attendease.ui.components.predictiveBackCompactGraphicsLayer
 import com.obhirup.attendease.ui.components.rememberPredictiveBackScrubState
 import com.obhirup.attendease.ui.state.AttendEaseUiState
@@ -82,9 +85,9 @@ import java.util.Locale
 fun RoutineCalendarView(
     uiState: AttendEaseUiState,
     onBack: () -> Unit,
-    onCopyDaySessions: (dayOfWeek: Int, sessions: List<ClassSession>) -> Unit,
-    onCopySelectedSessions: (dayOfWeek: Int, sessions: List<ClassSession>, onCopied: () -> Unit) -> Unit,
-    onDeleteSelectedSessions: (Set<String>) -> Unit,
+    onCopyDaySessions: (dayOfWeek: Int, timetableId: String, sessions: List<ClassSession>) -> Unit,
+    onCopySelectedSessions: (dayOfWeek: Int, selectedEntries: List<Pair<String, ClassSession>>, onCopied: () -> Unit) -> Unit,
+    onDeleteSelectedSessions: (Map<String, Set<String>>) -> Unit,
     onSelectionModeChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -96,17 +99,59 @@ fun RoutineCalendarView(
     var sessionPendingOverview by remember { mutableStateOf<ClassSession?>(null) }
     var selectedSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    val activeTimetable = uiState.activeTimetable
-    val sessionsByWeekday = remember(activeTimetable) {
-        (1..7).associateWith { day -> activeTimetable?.sessionsForDay(day).orEmpty() }
+    val selectedTimetables = uiState.selectedTimetables
+    val resolutionsByTimetable = remember(
+        selectedTimetables,
+        uiState.store.records,
+        uiState.store.holidays,
+        uiState.settings,
+    ) {
+        selectedTimetables.mapIndexed { idx, tt ->
+            Triple(
+                idx,
+                tt,
+                TimetableBoundsEngine.resolve(
+                    timetable = tt,
+                    sessions = tt.sessions,
+                    records = uiState.store.records,
+                    holidays = uiState.store.holidays,
+                    settings = uiState.settings,
+                ),
+            )
+        }
     }
+
+    fun entriesForDate(date: LocalDate): List<Pair<Timetable, ClassSession>> =
+        resolutionsByTimetable
+            .flatMap { (ttIdx, tt, res) ->
+                res.activeSessionsOn(date).map { session -> Triple(ttIdx, tt, session) }
+            }
+            .sortedWith(
+                compareBy<Triple<Int, Timetable, ClassSession>> { it.third.startHour }
+                    .thenBy { it.third.startMinute }
+                    .thenBy { it.third.endHour }
+                    .thenBy { it.third.endMinute }
+                    .thenBy { it.first }
+                    .thenBy { it.second.name }
+                    .thenBy { it.third.id },
+            )
+            .map { it.second to it.third }
+
     val selectedWeekday = selectedDate.dayOfWeek.value
-    val selectedDaySessions = sessionsByWeekday[selectedWeekday].orEmpty()
+    val selectedDayEntries = remember(resolutionsByTimetable, selectedDate) {
+        entriesForDate(selectedDate)
+    }
+    val selectedDaySessions = remember(selectedDayEntries) {
+        selectedDayEntries.map { it.second }
+    }
+    val hasMultipleOnSelectedDate = remember(resolutionsByTimetable, selectedDate) {
+        resolutionsByTimetable.count { (_, _, res) -> res.activeSessionsOn(selectedDate).isNotEmpty() } >= 2
+    }
     val isSelectionMode = selectedSessionIds.isNotEmpty()
     val allDaySelected = selectedDaySessions.isNotEmpty() &&
         selectedDaySessions.all { it.id in selectedSessionIds }
 
-    LaunchedEffect(selectedDate, activeTimetable?.id) {
+    LaunchedEffect(selectedDate, uiState.selectedTimetableIdsResolved) {
         selectedSessionIds = emptySet()
     }
 
@@ -175,9 +220,9 @@ fun RoutineCalendarView(
                 )
             },
             onCopySelected = {
-                val chosen = selectedDaySessions
-                    .filter { it.id in selectedSessionIds }
-                    .sortedChronologically()
+                val chosen = selectedDayEntries
+                    .filter { it.second.id in selectedSessionIds }
+                    .map { it.first.id to it.second }
                 if (chosen.isNotEmpty()) {
                     onCopySelectedSessions(selectedWeekday, chosen) {
                         selectedSessionIds = emptySet()
@@ -185,8 +230,12 @@ fun RoutineCalendarView(
                 }
             },
             onDeleteSelected = {
-                if (selectedSessionIds.isNotEmpty()) {
-                    onDeleteSelectedSessions(selectedSessionIds)
+                val byTimetable = selectedDayEntries
+                    .filter { it.second.id in selectedSessionIds }
+                    .groupBy({ it.first.id }, { it.second.id })
+                    .mapValues { (_, ids) -> ids.toSet() }
+                if (byTimetable.isNotEmpty()) {
+                    onDeleteSelectedSessions(byTimetable)
                 }
             },
             normalTitleContent = {
@@ -201,9 +250,15 @@ fun RoutineCalendarView(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (activeTimetable != null) {
+                    if (selectedTimetables.isNotEmpty()) {
+                        val subtitleLabel = when {
+                            selectedTimetables.size == 1 -> selectedTimetables.single().name
+                            uiState.settings.viewAllTimetables ||
+                                selectedTimetables.size == uiState.activeTimetables.size -> "All Timetables"
+                            else -> "${selectedTimetables.size} Timetables"
+                        }
                         Text(
-                            text = activeTimetable.name,
+                            text = subtitleLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                             color = palette.textSecondary,
                             maxLines = 1,
@@ -293,7 +348,9 @@ fun RoutineCalendarView(
                                     Spacer(modifier = Modifier.weight(1f))
                                 } else {
                                     val cellDate = displayedMonth.atDay(dayOffset + 1)
-                                    val daySessions = sessionsByWeekday[cellDate.dayOfWeek.value].orEmpty()
+                                    val daySessions = remember(resolutionsByTimetable, cellDate) {
+                                        entriesForDate(cellDate).map { it.second }
+                                    }
                                     val isHoliday = HolidayPolicy.isHoliday(
                                         date = cellDate,
                                         settings = uiState.settings,
@@ -368,33 +425,37 @@ fun RoutineCalendarView(
                 }
 
                 if (selectedDaySessions.isNotEmpty() && !isSelectionMode) {
-                    OutlinedButton(
-                        onClick = { onCopyDaySessions(selectedWeekday, selectedDaySessions) },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CopyAll,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Copy",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        )
+                    val primaryTtId = selectedDayEntries.firstOrNull()?.first?.id
+                        ?: selectedTimetables.firstOrNull()?.id
+                    if (primaryTtId != null) {
+                        OutlinedButton(
+                            onClick = { onCopyDaySessions(selectedWeekday, primaryTtId, selectedDaySessions) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.accent),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CopyAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Copy",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (selectedDaySessions.isEmpty()) {
+            if (selectedDayEntries.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -402,7 +463,7 @@ fun RoutineCalendarView(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "No classes in timetable for this day of the week.",
+                        text = "No classes scheduled for this date.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = palette.textMuted,
                         textAlign = TextAlign.Center,
@@ -410,11 +471,19 @@ fun RoutineCalendarView(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    selectedDaySessions.forEach { session ->
+                    selectedDayEntries.forEach { (owningTimetable, session) ->
                         val resolvedSub = uiState.findSubject(session.subjectId, session.subject)
                         val resolvedTeacher = session.teacherId?.let { uiState.teacherById(it) }
                         val isCardSelected = isSelectionMode && session.id in selectedSessionIds
                         val selectionStyle = rememberClassCardSelectionStyle(isSelected = isCardSelected)
+                        val orderIndex = uiState.store.timetables.indexOfFirst { it.id == owningTimetable.id }
+                        val timetableIconColor = palette.resolveTimetableColor(
+                            timetableId = owningTimetable.id,
+                            colorKey = owningTimetable.colorKey,
+                            orderIndex = orderIndex,
+                            useAccentWhenSingleDefault = uiState.selectedTimetables.size <= 1,
+                        )
+                        val showMonochromeBadge = palette.monochromeMode && hasMultipleOnSelectedDate
                         AppCard(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -441,6 +510,7 @@ fun RoutineCalendarView(
                                     session = session,
                                     resolvedSubject = resolvedSub,
                                     size = 38.dp,
+                                    tintColorOverride = timetableIconColor,
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -456,22 +526,36 @@ fun RoutineCalendarView(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     SessionTimeRoomRow(session = session)
-                                    if (uiState.settings.usePointsSystem) {
+                                    if (uiState.settings.usePointsSystem || showMonochromeBadge) {
                                         Spacer(modifier = Modifier.height(5.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(palette.accent.copy(alpha = 0.12f))
-                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(
-                                                text = formatPointsBadgeText(session.defaultPoints),
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                ),
-                                                color = palette.accent,
-                                            )
+                                            if (uiState.settings.usePointsSystem) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(palette.accent.copy(alpha = 0.12f))
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = formatPointsBadgeText(session.defaultPoints),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                        ),
+                                                        color = palette.accent,
+                                                    )
+                                                }
+                                            }
+                                            if (showMonochromeBadge) {
+                                                TimetableIndicatorBadge(
+                                                    timetableId = owningTimetable.id,
+                                                    timetableName = owningTimetable.name,
+                                                    orderIndex = orderIndex,
+                                                )
+                                            }
                                         }
                                     }
                                 }

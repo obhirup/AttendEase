@@ -83,7 +83,13 @@ import kotlinx.coroutines.launch
 fun SubjectsTeachersScreen(
     uiState: AttendEaseUiState,
     onBack: () -> Unit,
-    onAddSubject: (name: String, iconKey: String, imagePath: String?, colorValue: Long?) -> Unit,
+    onAddSubject: (
+        name: String,
+        iconKey: String,
+        imagePath: String?,
+        colorValue: Long?,
+        excludeFromGrantAttendance: Boolean,
+    ) -> Unit,
     onUpdateSubject: (Subject) -> Unit,
     onDeleteSubject: (String) -> Unit,
     onAddTeacher: (name: String, defaultIcon: String, imagePath: String?, subjectIds: List<String>) -> Unit,
@@ -300,16 +306,41 @@ fun SubjectsTeachersScreen(
                                         SubjectAvatar(subject = subject, size = 48.dp)
                                         Spacer(modifier = Modifier.width(14.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = subject.name,
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                ),
-                                                color = palette.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = subject.name,
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
+                                                    color = palette.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (subject.excludeFromGrantAttendance) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Surface(
+                                                        shape = RoundedCornerShape(999.dp),
+                                                        color = palette.surfaceSubtle,
+                                                        border = BorderStroke(1.dp, palette.border),
+                                                    ) {
+                                                        Text(
+                                                            text = "Excluded",
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                            ),
+                                                            color = palette.textSecondary,
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                             Spacer(modifier = Modifier.height(3.dp))
                                             Text(
                                                 text = summary,
@@ -520,9 +551,9 @@ fun SubjectsTeachersScreen(
                 editingSubject = null
             },
             onCleanupAbandonedPhoto = onCleanupAbandonedPhoto,
-            onSave = { name, iconKey, imagePath, colorValue ->
+            onSave = { name, iconKey, imagePath, colorValue, excludeFromGrantAttendance ->
                 if (currentEditing == null) {
-                    onAddSubject(name, iconKey, imagePath, colorValue)
+                    onAddSubject(name, iconKey, imagePath, colorValue, excludeFromGrantAttendance)
                 } else {
                     onUpdateSubject(
                         currentEditing.copy(
@@ -530,6 +561,7 @@ fun SubjectsTeachersScreen(
                             iconKey = iconKey,
                             imagePath = imagePath,
                             colorValue = colorValue,
+                            excludeFromGrantAttendance = excludeFromGrantAttendance,
                         ),
                     )
                 }

@@ -9,6 +9,8 @@ import com.obhirup.attendease.data.model.Holiday
 import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
 import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.data.model.TimetableScheduleMode
+import com.obhirup.attendease.domain.AttendanceCalculator
 import com.obhirup.attendease.domain.CopyMergeMode
 import com.obhirup.attendease.domain.CopyRoutineResult
 import com.obhirup.attendease.domain.DEFAULT_CLASS_DURATION_MINUTES
@@ -88,7 +90,17 @@ class AttendanceRepository(
 
     // --- Timetable CRUD ---
 
-    suspend fun createTimetable(name: String): Timetable = mutate { current ->
+    suspend fun createTimetable(
+        name: String,
+        scheduleMode: TimetableScheduleMode = TimetableScheduleMode.ONGOING,
+        scheduleStartDate: String? = null,
+        scheduleEndDate: String? = null,
+        scheduleYearMonth: String? = null,
+        targetClassCount: Int? = null,
+        minAttendancePercentage: Double? = null,
+        targetAttendancePercentage: Double? = null,
+        colorKey: String? = null,
+    ): Timetable = mutate { current ->
         val resolvedName = name.trim().ifEmpty { "College Timetable" }
         val newTimetable = Timetable(
             id = nextId("tt"),
@@ -96,6 +108,14 @@ class AttendanceRepository(
             isArchived = false,
             createdAt = nowIso(),
             sessions = emptyList(),
+            scheduleMode = scheduleMode,
+            scheduleStartDate = scheduleStartDate?.trim()?.takeIf { it.isNotEmpty() },
+            scheduleEndDate = scheduleEndDate?.trim()?.takeIf { it.isNotEmpty() },
+            scheduleYearMonth = scheduleYearMonth?.trim()?.takeIf { it.isNotEmpty() },
+            targetClassCount = targetClassCount?.takeIf { it > 0 },
+            minAttendancePercentage = minAttendancePercentage?.coerceIn(1.0, 100.0),
+            targetAttendancePercentage = targetAttendancePercentage?.coerceIn(1.0, 100.0),
+            colorKey = colorKey?.trim()?.takeIf { it.isNotEmpty() },
         )
         val next = current.copy(timetables = current.timetables + newTimetable)
         next to newTimetable
@@ -134,6 +154,137 @@ class AttendanceRepository(
     suspend fun deleteTimetable(timetableId: String) {
         mutateUnit { current ->
             current.copy(timetables = current.timetables.filterNot { it.id == timetableId })
+        }
+    }
+
+    /**
+     * Updates a timetable's schedule bounds configuration without altering any historical
+     * attendance records.
+     */
+    suspend fun updateTimetableBounds(
+        timetableId: String,
+        scheduleMode: TimetableScheduleMode,
+        scheduleStartDate: String? = null,
+        scheduleEndDate: String? = null,
+        scheduleYearMonth: String? = null,
+        targetClassCount: Int? = null,
+    ) {
+        val normalizedStart = scheduleStartDate?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedEnd = scheduleEndDate?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedMonth = scheduleYearMonth?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedCount = targetClassCount?.takeIf { it > 0 }
+        mutateUnit { current ->
+            current.copy(
+                timetables = current.timetables.map { tt ->
+                    if (tt.id == timetableId) {
+                        tt.copy(
+                            scheduleMode = scheduleMode,
+                            scheduleStartDate = normalizedStart,
+                            scheduleEndDate = normalizedEnd,
+                            scheduleYearMonth = normalizedMonth,
+                            targetClassCount = normalizedCount,
+                        )
+                    } else {
+                        tt
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * Updates a timetable's optional per-timetable attendance goal override (`null` inherits the
+     * global default).
+     */
+    suspend fun updateTimetableGoal(
+        timetableId: String,
+        targetAttendancePercentage: Double?,
+    ) {
+        val normalizedGoal = targetAttendancePercentage?.coerceIn(1.0, 100.0)
+        mutateUnit { current ->
+            current.copy(
+                timetables = current.timetables.map { tt ->
+                    if (tt.id == timetableId) {
+                        tt.copy(targetAttendancePercentage = normalizedGoal)
+                    } else {
+                        tt
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * Updates a timetable's optional minimum and goal attendance percentage overrides (`null`
+     * inherits the global defaults).
+     */
+    suspend fun updateTimetableTargets(
+        timetableId: String,
+        minAttendancePercentage: Double?,
+        targetAttendancePercentage: Double?,
+    ) {
+        val normalizedMin = minAttendancePercentage?.coerceIn(1.0, 100.0)
+        val normalizedGoal = targetAttendancePercentage?.coerceIn(1.0, 100.0)
+        mutateUnit { current ->
+            current.copy(
+                timetables = current.timetables.map { tt ->
+                    if (tt.id == timetableId) {
+                        tt.copy(
+                            minAttendancePercentage = normalizedMin,
+                            targetAttendancePercentage = normalizedGoal,
+                        )
+                    } else {
+                        tt
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * Atomically updates a timetable's name, schedule bounds, and attendance targets without
+     * altering historical attendance records.
+     */
+    suspend fun updateTimetableDetails(
+        timetableId: String,
+        name: String,
+        scheduleMode: TimetableScheduleMode,
+        scheduleStartDate: String? = null,
+        scheduleEndDate: String? = null,
+        scheduleYearMonth: String? = null,
+        targetClassCount: Int? = null,
+        minAttendancePercentage: Double? = null,
+        targetAttendancePercentage: Double? = null,
+        colorKey: String? = null,
+    ) {
+        val resolvedName = name.trim()
+        val normalizedStart = scheduleStartDate?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedEnd = scheduleEndDate?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedMonth = scheduleYearMonth?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedCount = targetClassCount?.takeIf { it > 0 }
+        val normalizedMin = minAttendancePercentage?.coerceIn(1.0, 100.0)
+        val normalizedGoal = targetAttendancePercentage?.coerceIn(1.0, 100.0)
+        val normalizedColorKey = colorKey?.trim()?.takeIf { it.isNotEmpty() }
+        mutateUnit { current ->
+            current.copy(
+                timetables = current.timetables.map { tt ->
+                    if (tt.id == timetableId) {
+                        tt.copy(
+                            name = if (resolvedName.isNotEmpty()) resolvedName else tt.name,
+                            scheduleMode = scheduleMode,
+                            scheduleStartDate = normalizedStart,
+                            scheduleEndDate = normalizedEnd,
+                            scheduleYearMonth = normalizedMonth,
+                            targetClassCount = normalizedCount,
+                            minAttendancePercentage = normalizedMin,
+                            targetAttendancePercentage = normalizedGoal,
+                            colorKey = normalizedColorKey,
+                        )
+                    } else {
+                        tt
+                    }
+                },
+            )
         }
     }
 
@@ -316,6 +467,26 @@ class AttendanceRepository(
         }
 
         mutateUnit { current ->
+            val probeRecord = AttendanceRecord(
+                id = "",
+                timetableId = timetableId,
+                classSessionId = session.id,
+                date = dateStr,
+                subject = session.subject,
+                status = status,
+            )
+            val safeGrantOverride = if (
+                resolvedGrantOverride == true &&
+                AttendanceCalculator.isSubjectExcludedFromGrantAttendance(
+                    record = probeRecord,
+                    subjects = current.subjects,
+                    timetables = current.timetables,
+                )
+            ) {
+                false
+            } else {
+                resolvedGrantOverride
+            }
             val idx = current.records.indexOfFirst {
                 it.classSessionId == session.id && it.date == dateStr
             }
@@ -328,7 +499,7 @@ class AttendanceRepository(
                     lateWeight = resolvedLateWeight,
                     note = note ?: existing.note,
                     updatedAt = nowIso(),
-                    grantAttendanceOverride = resolvedGrantOverride,
+                    grantAttendanceOverride = safeGrantOverride,
                 )
             } else {
                 updatedRecords.add(
@@ -343,7 +514,7 @@ class AttendanceRepository(
                         lateWeight = resolvedLateWeight,
                         note = note ?: "",
                         updatedAt = nowIso(),
-                        grantAttendanceOverride = resolvedGrantOverride,
+                        grantAttendanceOverride = safeGrantOverride,
                     ),
                 )
             }
@@ -352,12 +523,17 @@ class AttendanceRepository(
     }
 
     suspend fun updateRecord(updated: AttendanceRecord) {
-        val sanitized = if (updated.status == AttendanceStatus.CANCELLED) {
-            updated
-        } else {
-            updated.copy(grantAttendanceOverride = null)
-        }
         mutateUnit { current ->
+            val sanitized = when {
+                updated.status != AttendanceStatus.CANCELLED -> updated.copy(grantAttendanceOverride = null)
+                updated.grantAttendanceOverride == true &&
+                    AttendanceCalculator.isSubjectExcludedFromGrantAttendance(
+                        record = updated,
+                        subjects = current.subjects,
+                        timetables = current.timetables,
+                    ) -> updated.copy(grantAttendanceOverride = false)
+                else -> updated
+            }
             val idx = current.records.indexOfFirst { it.id == sanitized.id }
             if (idx == -1) return@mutateUnit current
             val next = current.records.toMutableList()
@@ -390,9 +566,15 @@ class AttendanceRepository(
                     record.classSessionId == classSessionId &&
                     record.status == AttendanceStatus.CANCELLED
                 ) {
+                    val excluded = AttendanceCalculator.isSubjectExcludedFromGrantAttendance(
+                        record = record,
+                        subjects = current.subjects,
+                        timetables = current.timetables,
+                    )
+                    val effectiveGranted = if (excluded) false else granted
                     changed = true
                     record.copy(
-                        grantAttendanceOverride = granted,
+                        grantAttendanceOverride = effectiveGranted,
                         updatedAt = timestamp,
                     )
                 } else {
@@ -472,6 +654,58 @@ class AttendanceRepository(
                             grantAttendanceOverride = null,
                         ),
                     )
+                }
+            }
+            current.copy(records = updatedRecords)
+        }
+    }
+
+    /**
+     * Atomically marks active sessions across multiple owning timetables as [AttendanceStatus.CANCELLED]
+     * on [date] in a single repository write.
+     */
+    suspend fun markDayCancelledAcrossTimetables(
+        sessionsByTimetable: Map<String, List<ClassSession>>,
+        date: LocalDate,
+        defaultLateWeight: Double = 0.5,
+    ) {
+        if (sessionsByTimetable.values.all { it.isEmpty() }) return
+        val dateStr = HolidayPolicy.formatDate(date)
+        mutateUnit { current ->
+            val updatedRecords = current.records.toMutableList()
+            val timestamp = nowIso()
+            for ((timetableId, sessions) in sessionsByTimetable) {
+                for (session in sessions) {
+                    val idx = updatedRecords.indexOfFirst {
+                        it.classSessionId == session.id &&
+                            it.date == dateStr &&
+                            (it.timetableId == timetableId || it.timetableId.isEmpty())
+                    }
+                    if (idx != -1) {
+                        val existing = updatedRecords[idx]
+                        updatedRecords[idx] = existing.copy(
+                            timetableId = timetableId,
+                            status = AttendanceStatus.CANCELLED,
+                            grantAttendanceOverride = null,
+                            updatedAt = timestamp,
+                        )
+                    } else {
+                        updatedRecords.add(
+                            AttendanceRecord(
+                                id = nextId("rec"),
+                                timetableId = timetableId,
+                                classSessionId = session.id,
+                                date = dateStr,
+                                subject = session.subject,
+                                status = AttendanceStatus.CANCELLED,
+                                points = session.defaultPoints,
+                                lateWeight = defaultLateWeight,
+                                note = "",
+                                updatedAt = timestamp,
+                                grantAttendanceOverride = null,
+                            ),
+                        )
+                    }
                 }
             }
             current.copy(records = updatedRecords)
@@ -616,6 +850,7 @@ class AttendanceRepository(
         iconKey: String = "general",
         imagePath: String? = null,
         colorValue: Long? = null,
+        excludeFromGrantAttendance: Boolean = false,
     ): Subject = mutate { current ->
         val subject = Subject(
             id = nextId("sub"),
@@ -623,19 +858,70 @@ class AttendanceRepository(
             iconKey = iconKey,
             imagePath = imagePath,
             colorValue = colorValue,
+            excludeFromGrantAttendance = excludeFromGrantAttendance,
         )
         current.copy(subjects = current.subjects + subject) to subject
     }
 
     suspend fun updateSubject(updated: Subject): String? = mutate { current ->
-        val previousImage = current.subjects.firstOrNull { it.id == updated.id }?.imagePath
+        val previous = current.subjects.firstOrNull { it.id == updated.id }
+        val previousImage = previous?.imagePath
         val staleImage = if (previousImage != null && previousImage != updated.imagePath) {
             previousImage
         } else {
             null
         }
+        val oldTrimmedName = previous?.name?.trim().orEmpty()
+        val newTrimmedName = updated.name.trim()
+        val isRenamed = oldTrimmedName.isNotEmpty() &&
+            newTrimmedName.isNotEmpty() &&
+            oldTrimmedName != newTrimmedName
+
+        val updatedTimetables = if (isRenamed) {
+            current.timetables.map { tt ->
+                var ttChanged = false
+                val mappedSessions = tt.sessions.map { session ->
+                    val matchesById = session.subjectId == updated.id
+                    val matchesByName = session.subjectId.isNullOrEmpty() &&
+                        session.subject.trim().equals(oldTrimmedName, ignoreCase = true)
+                    if (matchesById || matchesByName) {
+                        ttChanged = true
+                        session.copy(subject = newTrimmedName, subjectId = updated.id)
+                    } else {
+                        session
+                    }
+                }
+                if (ttChanged) tt.copy(sessions = mappedSessions) else tt
+            }
+        } else {
+            current.timetables
+        }
+        val sessionOwnerSubjectId = current.timetables
+            .asSequence()
+            .flatMap { it.sessions.asSequence() }
+            .associate { it.id to it.subjectId }
+        val updatedRecords = if (isRenamed) {
+            current.records.map { rec ->
+                val linkedSubjectId = sessionOwnerSubjectId[rec.classSessionId]
+                val matchesBySessionId = linkedSubjectId == updated.id
+                val matchesByName = linkedSubjectId.isNullOrEmpty() &&
+                    rec.subject.trim().equals(oldTrimmedName, ignoreCase = true)
+                if (matchesBySessionId || matchesByName) {
+                    rec.copy(subject = newTrimmedName)
+                } else {
+                    rec
+                }
+            }
+        } else {
+            current.records
+        }
+
         current.copy(
-            subjects = current.subjects.map { if (it.id == updated.id) updated else it },
+            subjects = current.subjects.map {
+                if (it.id == updated.id) updated.copy(name = newTrimmedName.ifEmpty { updated.name }) else it
+            },
+            timetables = updatedTimetables,
+            records = updatedRecords,
         ) to staleImage
     }
 

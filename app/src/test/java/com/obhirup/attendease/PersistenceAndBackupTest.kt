@@ -16,6 +16,7 @@ import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
 import com.obhirup.attendease.data.model.ThemeOption
 import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.data.model.TimetableScheduleMode
 import com.obhirup.attendease.domain.CopyMergeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -621,5 +622,190 @@ class PersistenceAndBackupTest {
         val legacyParsed = BackupSerializer.parseBackupJson(legacyRecordJson)
         assertEquals(AttendanceStatus.CANCELLED, legacyParsed.attendanceRecords.single().status)
         assertNull(legacyParsed.attendanceRecords.single().grantAttendanceOverride)
+    }
+
+    @Test
+    fun `v0_3_7-beta backup deserializes cleanly and v0_3_8 bounds and selection fields round-trip`() = runTest {
+        val v037Json = """
+            {
+              "version": "1.1.0",
+              "exportedAt": "2026-12-05 18:00:00",
+              "timetables": [
+                {
+                  "id": "tt_v037",
+                  "name": "Sem 7",
+                  "isArchived": false,
+                  "createdAt": "2026-08-10T09:00:00",
+                  "sessions": [
+                    {
+                      "id": "cs_1",
+                      "subject": "Distributed Systems",
+                      "dayOfWeek": 1,
+                      "startHour": 10,
+                      "startMinute": 0,
+                      "endHour": 11,
+                      "endMinute": 0
+                    }
+                  ]
+                }
+              ],
+              "attendanceRecords": [
+                {
+                  "id": "rec_1",
+                  "timetableId": "tt_v037",
+                  "classSessionId": "cs_1",
+                  "date": "2026-08-10",
+                  "subject": "Distributed Systems",
+                  "status": "present"
+                }
+              ],
+              "settings": {
+                "themeMode": "dark",
+                "activeColor": "emerald",
+                "minimumAttendance": 75.0,
+                "targetAttendance": 85.0,
+                "activeTimetableId": "tt_v037"
+              }
+            }
+        """.trimIndent()
+
+        val legacyParsed = BackupSerializer.parseBackupJson(v037Json)
+        val legacyTt = legacyParsed.timetables.single()
+        assertEquals(TimetableScheduleMode.ONGOING, legacyTt.scheduleMode)
+        assertNull(legacyTt.scheduleStartDate)
+        assertNull(legacyTt.scheduleEndDate)
+        assertNull(legacyTt.scheduleYearMonth)
+        assertNull(legacyTt.targetClassCount)
+        assertNull(legacyTt.minAttendancePercentage)
+        assertNull(legacyTt.targetAttendancePercentage)
+        assertEquals(emptySet<String>(), legacyParsed.settings.selectedTimetableIds)
+        assertFalse(legacyParsed.settings.viewAllTimetables)
+        assertEquals("tt_v037", legacyParsed.settings.activeTimetableId)
+        assertEquals(1, legacyParsed.attendanceRecords.size)
+
+        val boundedTimetables = listOf(
+            Timetable(
+                id = "tt_ongoing",
+                name = "Regular Sem",
+                scheduleMode = TimetableScheduleMode.ONGOING,
+                targetAttendancePercentage = null,
+            ),
+            Timetable(
+                id = "tt_month",
+                name = "Feb Workshop",
+                scheduleMode = TimetableScheduleMode.SPECIFIC_MONTH,
+                scheduleYearMonth = "2024-02",
+                minAttendancePercentage = 80.0,
+                targetAttendancePercentage = 90.0,
+            ),
+            Timetable(
+                id = "tt_range",
+                name = "Spring Lab",
+                scheduleMode = TimetableScheduleMode.DATE_RANGE,
+                scheduleStartDate = "2026-01-05",
+                scheduleEndDate = "2026-04-30",
+                minAttendancePercentage = 70.0,
+                targetAttendancePercentage = 80.0,
+            ),
+            Timetable(
+                id = "tt_fixed",
+                name = "Bootcamp",
+                scheduleMode = TimetableScheduleMode.FIXED_CLASS_COUNT,
+                scheduleStartDate = "2026-03-02",
+                targetClassCount = 24,
+                minAttendancePercentage = 85.0,
+                targetAttendancePercentage = 95.0,
+            ),
+        )
+        val multiSettings = AppSettings(
+            activeTimetableId = "tt_month",
+            selectedTimetableIds = setOf("tt_month", "tt_fixed"),
+            viewAllTimetables = true,
+        )
+        val jsonOut = BackupSerializer.generateBackupJson(
+            timetables = boundedTimetables,
+            attendanceRecords = emptyList(),
+            holidays = emptyList(),
+            settings = multiSettings,
+            exportedAt = "2026-12-07 13:00:00",
+        )
+        val roundTripped = BackupSerializer.parseBackupJson(jsonOut)
+        assertEquals(boundedTimetables, roundTripped.timetables)
+        assertEquals(setOf("tt_month", "tt_fixed"), roundTripped.settings.selectedTimetableIds)
+        assertTrue(roundTripped.settings.viewAllTimetables)
+        assertEquals("tt_month", roundTripped.settings.activeTimetableId)
+
+        // DataStore persistence for selectedTimetableIds & viewAllTimetables
+        val dsFile = File(tempFolder.newFolder("ds_v038"), "settings.preferences_pb")
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { dsFile },
+        )
+        val settingsRepo = SettingsRepository(dataStore)
+        settingsRepo.setTimetableSelection(
+            selectedIds = setOf("tt_month", "tt_fixed"),
+            viewAll = true,
+            activeTimetableId = "tt_month",
+        )
+        val persisted = repoSettingsGetCheck(settingsRepo)
+        assertEquals(setOf("tt_month", "tt_fixed"), persisted.selectedTimetableIds)
+        assertTrue(persisted.viewAllTimetables)
+        assertEquals("tt_month", persisted.activeTimetableId)
+    }
+
+    private suspend fun repoSettingsGetCheck(repo: SettingsRepository) = repo.getCurrentSettings()
+
+    @Test
+    fun `v038 phase 5 Subject excludeFromGrantAttendance and Timetable colorKey preserve v037 backup compatibility`() {
+        val legacyJson = """
+            {
+              "version": "v0.3.7-beta",
+              "exportedAt": "2026-12-01 10:00:00",
+              "timetables": [
+                {
+                  "id": "tt_legacy",
+                  "name": "Sem 5",
+                  "isArchived": false,
+                  "createdAt": "2026-08-01T08:00:00",
+                  "sessions": []
+                }
+              ],
+              "subjects": [
+                {
+                  "id": "sub_legacy",
+                  "name": "Physics Lab",
+                  "iconKey": "physics"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedLegacy = BackupSerializer.parseBackupJson(legacyJson)
+        assertEquals(1, parsedLegacy.timetables.size)
+        assertNull(parsedLegacy.timetables.single().colorKey)
+        assertEquals(1, parsedLegacy.subjects.size)
+        assertFalse(parsedLegacy.subjects.single().excludeFromGrantAttendance)
+
+        val configuredTimetable = Timetable(
+            id = "tt_colored",
+            name = "Robotics Minor",
+            colorKey = "teal",
+        )
+        val configuredSubject = Subject(
+            id = "sub_excluded",
+            name = "Audit Seminar",
+            iconKey = "general",
+            excludeFromGrantAttendance = true,
+        )
+        val jsonOut = BackupSerializer.generateBackupJson(
+            timetables = listOf(configuredTimetable),
+            attendanceRecords = emptyList(),
+            holidays = emptyList(),
+            subjects = listOf(configuredSubject),
+            settings = AppSettings(),
+            exportedAt = "2026-12-08 14:30:00",
+        )
+        val roundTripped = BackupSerializer.parseBackupJson(jsonOut)
+        assertEquals("teal", roundTripped.timetables.single().colorKey)
+        assertTrue(roundTripped.subjects.single().excludeFromGrantAttendance)
     }
 }

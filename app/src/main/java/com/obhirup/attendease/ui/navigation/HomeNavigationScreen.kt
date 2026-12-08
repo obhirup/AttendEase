@@ -95,9 +95,12 @@ private data class CopyDialogRequest(
 )
 
 private data class BatchDeleteRequest(
-    val sessionIds: Set<String>,
+    val sessionIdsByTimetable: Map<String, Set<String>>,
     val onDeleted: (() -> Unit)? = null,
-)
+) {
+    val totalCount: Int
+        get() = sessionIdsByTimetable.values.sumOf { it.size }
+}
 
 private enum class SettingsOverlayRoute {
     ATTENDANCE,
@@ -140,7 +143,7 @@ fun HomeNavigationScreen(
     var showBackupRestoreDialog by remember { mutableStateOf(false) }
     var showManageTimetablesDialog by remember { mutableStateOf(false) }
     var showClassDialog by remember { mutableStateOf(false) }
-    var editingSession by remember { mutableStateOf<ClassSession?>(null) }
+    var editingSession by remember { mutableStateOf<Pair<String, ClassSession>?>(null) }
     var classDialogDayOfWeek by remember { mutableIntStateOf(1) }
     var copyRequest by remember { mutableStateOf<CopyDialogRequest?>(null) }
     var selectedRoutineSessionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -324,6 +327,7 @@ fun HomeNavigationScreen(
                         onSetAttendance = viewModel::setAttendance,
                         onDeleteRecord = viewModel::deleteAttendanceRecord,
                         onMarkDayCancelled = viewModel::markDayCancelled,
+                        onMarkDayCancelledAcrossTimetables = viewModel::markDayCancelledAcrossTimetables,
                         onUnmarkDayCancelled = viewModel::unmarkDayCancelled,
                         onToggleCancelledDayGrant = viewModel::toggleCancelledDayGrantOverride,
                         onToggleCancelledClassGrant = viewModel::setCancelledClassGrantOverride,
@@ -344,30 +348,34 @@ fun HomeNavigationScreen(
                         onClearSelection = {
                             selectedRoutineSessionIds = emptySet()
                         },
-                        onCopySelected = { dayOfWeek, selectedSessions ->
-                            val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
-                            copyRequest = if (selectedSessions.size == 1) {
+                        onCopySelected = { dayOfWeek, selectedEntries ->
+                            val grouped = selectedEntries.groupBy({ it.first }, { it.second })
+                            val sourceTtId = grouped.keys.firstOrNull()
+                                ?: uiState.activeTimetable?.id
+                                ?: return@RoutineScreen
+                            val allSessions = selectedEntries.map { it.second }
+                            copyRequest = if (allSessions.size == 1) {
                                 CopyDialogRequest(
-                                    sourceTimetableId = ttId,
+                                    sourceTimetableId = sourceTtId,
                                     sourceDayOfWeek = dayOfWeek,
                                     daySessions = emptyList(),
-                                    singleSession = selectedSessions.single(),
+                                    singleSession = allSessions.single(),
                                     onCopied = { selectedRoutineSessionIds = emptySet() },
                                 )
                             } else {
                                 CopyDialogRequest(
-                                    sourceTimetableId = ttId,
+                                    sourceTimetableId = sourceTtId,
                                     sourceDayOfWeek = dayOfWeek,
-                                    daySessions = selectedSessions,
+                                    daySessions = allSessions,
                                     singleSession = null,
                                     isBatchSelection = true,
                                     onCopied = { selectedRoutineSessionIds = emptySet() },
                                 )
                             }
                         },
-                        onDeleteSelected = { ids ->
+                        onDeleteSelected = { idsByTimetable ->
                             batchDeleteRequest = BatchDeleteRequest(
-                                sessionIds = ids,
+                                sessionIdsByTimetable = idsByTimetable,
                                 onDeleted = { selectedRoutineSessionIds = emptySet() },
                             )
                         },
@@ -376,20 +384,22 @@ fun HomeNavigationScreen(
                         },
                         onReportVerticalOverflow = reportScrollable,
                         onOpenCalendarView = { showCalendarOverlay = true },
-                        onSwitchTimetable = { id -> viewModel.switchActiveTimetable(id) },
+                        onSwitchTimetable = viewModel::switchActiveTimetable,
+                        onToggleSelectedTimetable = viewModel::toggleSelectedTimetable,
+                        onToggleViewAllTimetables = viewModel::setViewAllTimetables,
                         onOpenManageTimetables = { showManageTimetablesDialog = true },
                         onAddClassClick = { day ->
                             editingSession = null
                             classDialogDayOfWeek = day
                             showClassDialog = true
                         },
-                        onEditClassClick = { session ->
-                            editingSession = session
+                        onEditClassClick = { timetableId, session ->
+                            editingSession = timetableId to session
                             classDialogDayOfWeek = session.dayOfWeek
                             showClassDialog = true
                         },
-                        onAddNextClassClick = { session ->
-                            viewModel.scheduleNextClass(session) { result ->
+                        onAddNextClassClick = { timetableId, session ->
+                            viewModel.scheduleNextClass(session, timetableId = timetableId) { result ->
                                 val msg = when (result) {
                                     is NextClassResult.Success ->
                                         "Added ${result.session.subject} (${result.session.timeFormatted})"
@@ -401,26 +411,24 @@ fun HomeNavigationScreen(
                                 showFeedback(msg)
                             }
                         },
-                        onCopyClassClick = { session ->
-                            val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
+                        onCopyClassClick = { timetableId, session ->
                             copyRequest = CopyDialogRequest(
-                                sourceTimetableId = ttId,
+                                sourceTimetableId = timetableId,
                                 sourceDayOfWeek = session.dayOfWeek,
                                 daySessions = emptyList(),
                                 singleSession = session,
                             )
                         },
-                        onCopyDayClick = { dayOfWeek, sessions ->
-                            val ttId = uiState.activeTimetable?.id ?: return@RoutineScreen
+                        onCopyDayClick = { dayOfWeek, timetableId, sessions ->
                             copyRequest = CopyDialogRequest(
-                                sourceTimetableId = ttId,
+                                sourceTimetableId = timetableId,
                                 sourceDayOfWeek = dayOfWeek,
                                 daySessions = sessions,
                                 singleSession = null,
                             )
                         },
-                        onDeleteClassSession = { sessionId ->
-                            viewModel.deleteClassSession(sessionId)
+                        onDeleteClassSession = { timetableId, sessionId ->
+                            viewModel.deleteClassSession(sessionId, timetableId = timetableId)
                         },
                         canHandleSelectionBack = !overlayOpen && currentTabIndex == AppTab.ROUTINE.index,
                     )
@@ -428,6 +436,9 @@ fun HomeNavigationScreen(
                         uiState = uiState,
                         onReportVerticalOverflow = reportScrollable,
                         onOpenHistory = { showHistoryOverlay = true },
+                        onSelectSingleTimetable = viewModel::switchActiveTimetable,
+                        onToggleSelectedTimetable = viewModel::toggleSelectedTimetable,
+                        onToggleViewAllTimetables = viewModel::setViewAllTimetables,
                     )
                     AppTab.SETTINGS -> SettingsScreen(
                         onOpenAttendance = {
@@ -523,38 +534,40 @@ fun HomeNavigationScreen(
                 uiState = uiState,
                 onBack = { showCalendarOverlay = false },
                 onSelectionModeChanged = { calendarSelectionActive = it },
-                onCopyDaySessions = { dayOfWeek, sessions ->
-                    val ttId = uiState.activeTimetable?.id ?: return@RoutineCalendarView
+                onCopyDaySessions = { dayOfWeek, timetableId, sessions ->
                     copyRequest = CopyDialogRequest(
-                        sourceTimetableId = ttId,
+                        sourceTimetableId = timetableId,
                         sourceDayOfWeek = dayOfWeek,
                         daySessions = sessions,
                         singleSession = null,
                     )
                 },
-                onCopySelectedSessions = { dayOfWeek, selectedSessions, onCopied ->
-                    val ttId = uiState.activeTimetable?.id ?: return@RoutineCalendarView
-                    copyRequest = if (selectedSessions.size == 1) {
+                onCopySelectedSessions = { dayOfWeek, selectedEntries, onCopied ->
+                    val sourceTtId = selectedEntries.firstOrNull()?.first
+                        ?: uiState.activeTimetable?.id
+                        ?: return@RoutineCalendarView
+                    val allSessions = selectedEntries.map { it.second }
+                    copyRequest = if (allSessions.size == 1) {
                         CopyDialogRequest(
-                            sourceTimetableId = ttId,
+                            sourceTimetableId = sourceTtId,
                             sourceDayOfWeek = dayOfWeek,
                             daySessions = emptyList(),
-                            singleSession = selectedSessions.single(),
+                            singleSession = allSessions.single(),
                             onCopied = onCopied,
                         )
                     } else {
                         CopyDialogRequest(
-                            sourceTimetableId = ttId,
+                            sourceTimetableId = sourceTtId,
                             sourceDayOfWeek = dayOfWeek,
-                            daySessions = selectedSessions,
+                            daySessions = allSessions,
                             singleSession = null,
                             isBatchSelection = true,
                             onCopied = onCopied,
                         )
                     }
                 },
-                onDeleteSelectedSessions = { ids ->
-                    batchDeleteRequest = BatchDeleteRequest(sessionIds = ids)
+                onDeleteSelectedSessions = { idsByTimetable ->
+                    batchDeleteRequest = BatchDeleteRequest(sessionIdsByTimetable = idsByTimetable)
                 },
             )
         }
@@ -726,6 +739,7 @@ fun HomeNavigationScreen(
                 onToggleUsePointsSystem = viewModel::setUsePointsSystem,
                 onToggleShowBunkPredictor = viewModel::setShowBunkPredictor,
                 onToggleGrantOnCancelledDays = viewModel::setGrantAttendanceOnCancelledDays,
+                onUpdateTimetableTargets = viewModel::updateTimetableTargets,
             )
         }
 
@@ -804,8 +818,8 @@ fun HomeNavigationScreen(
             SubjectsTeachersScreen(
                 uiState = uiState,
                 onBack = { showSubjectsTeachersOverlay = false },
-                onAddSubject = { name, iconKey, imagePath, colorValue ->
-                    viewModel.addSubject(name, iconKey, imagePath, colorValue)
+                onAddSubject = { name, iconKey, imagePath, colorValue, excludeFromGrant ->
+                    viewModel.addSubject(name, iconKey, imagePath, colorValue, excludeFromGrant)
                 },
                 onUpdateSubject = viewModel::updateSubject,
                 onDeleteSubject = viewModel::deleteSubject,
@@ -879,8 +893,20 @@ fun HomeNavigationScreen(
         ManageTimetablesDialog(
             uiState = uiState,
             onDismiss = { showManageTimetablesDialog = false },
-            onCreateTimetable = viewModel::createTimetable,
-            onRenameTimetable = viewModel::renameTimetable,
+            onCreateTimetable = { name, mode, start, end, ym, count, minPct, goalPct, colorKey ->
+                viewModel.createTimetable(
+                    name = name,
+                    scheduleMode = mode,
+                    scheduleStartDate = start,
+                    scheduleEndDate = end,
+                    scheduleYearMonth = ym,
+                    targetClassCount = count,
+                    minAttendancePercentage = minPct,
+                    targetAttendancePercentage = goalPct,
+                    colorKey = colorKey,
+                )
+            },
+            onUpdateTimetableDetails = viewModel::updateTimetableDetails,
             onSelectTimetable = viewModel::switchActiveTimetable,
             onArchiveTimetable = viewModel::archiveTimetable,
             onDeleteTimetable = viewModel::deleteTimetable,
@@ -891,8 +917,9 @@ fun HomeNavigationScreen(
         val currentEditing = editingSession
         AddEditClassDialog(
             uiState = uiState,
-            existingSession = currentEditing,
+            existingSession = currentEditing?.second,
             initialDayOfWeek = classDialogDayOfWeek,
+            initialTimetableId = currentEditing?.first,
             onDismiss = {
                 showClassDialog = false
                 editingSession = null
@@ -901,11 +928,11 @@ fun HomeNavigationScreen(
             onCreateTeacher = viewModel::addTeacherSync,
             onCleanupAbandonedPhoto = viewModel::cleanupAbandonedAvatar,
             onLinkSubjectToTeacher = viewModel::linkSubjectToTeacher,
-            onSave = { session ->
+            onSave = { targetTtId, session ->
                 if (currentEditing == null) {
-                    viewModel.addClassSession(session)
+                    viewModel.addClassSession(session, timetableId = targetTtId)
                 } else {
-                    viewModel.updateClassSession(session)
+                    viewModel.updateClassSession(session, timetableId = currentEditing.first)
                 }
                 showClassDialog = false
                 editingSession = null
@@ -958,7 +985,7 @@ fun HomeNavigationScreen(
     }
 
     batchDeleteRequest?.let { req ->
-        val count = req.sessionIds.size
+        val count = req.totalCount
         AppAlertDialog(
             onDismissRequest = { batchDeleteRequest = null },
             title = {
@@ -982,7 +1009,7 @@ fun HomeNavigationScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.deleteClassSessions(req.sessionIds) { deleted ->
+                        viewModel.deleteClassSessionsAcrossTimetables(req.sessionIdsByTimetable) { deleted ->
                             showFeedback("Deleted $deleted ${if (deleted == 1) "class" else "classes"}")
                         }
                         req.onDeleted?.invoke()

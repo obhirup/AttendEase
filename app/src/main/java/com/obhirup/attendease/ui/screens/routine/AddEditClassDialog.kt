@@ -98,12 +98,19 @@ fun AddEditClassDialog(
     uiState: AttendEaseUiState,
     existingSession: ClassSession? = null,
     initialDayOfWeek: Int = 1,
+    initialTimetableId: String? = null,
     onDismiss: () -> Unit,
-    onCreateSubject: suspend (name: String, iconKey: String, imagePath: String?, colorValue: Long?) -> Subject,
+    onCreateSubject: suspend (
+        name: String,
+        iconKey: String,
+        imagePath: String?,
+        colorValue: Long?,
+        excludeFromGrantAttendance: Boolean,
+    ) -> Subject,
     onCreateTeacher: suspend (name: String, defaultIcon: String, imagePath: String?, subjectIds: List<String>) -> Teacher,
     onCleanupAbandonedPhoto: (String?) -> Unit = {},
     onLinkSubjectToTeacher: (teacherId: String, subjectId: String) -> Unit,
-    onSave: (ClassSession) -> Unit,
+    onSave: (targetTimetableId: String, ClassSession) -> Unit,
 ) {
     val palette = LocalAppPalette.current
     val density = LocalDensity.current
@@ -117,6 +124,22 @@ fun AddEditClassDialog(
     var subjectAnchorWidth by remember { mutableStateOf(0.dp) }
     var teacherAnchorWidth by remember { mutableStateOf(0.dp) }
     var dayAnchorWidth by remember { mutableStateOf(0.dp) }
+    var timetableAnchorWidth by remember { mutableStateOf(0.dp) }
+
+    val selectedTimetables = uiState.selectedTimetables
+    val defaultTargetTimetableId = remember(existingSession, initialTimetableId, selectedTimetables, uiState.activeTimetable) {
+        when {
+            existingSession != null && !initialTimetableId.isNullOrBlank() -> initialTimetableId
+            !initialTimetableId.isNullOrBlank() && selectedTimetables.any { it.id == initialTimetableId } -> initialTimetableId
+            uiState.activeTimetable != null && selectedTimetables.any { it.id == uiState.activeTimetable?.id } ->
+                uiState.activeTimetable!!.id
+            else -> selectedTimetables.firstOrNull()?.id ?: uiState.activeTimetable?.id.orEmpty()
+        }
+    }
+    var targetTimetableId by remember(existingSession, defaultTargetTimetableId) {
+        mutableStateOf(defaultTargetTimetableId)
+    }
+    var timetableMenuExpanded by remember { mutableStateOf(false) }
 
     val initialMatchedSubject = remember(existingSession, uiState.store.subjects) {
         existingSession?.let { s -> uiState.findSubject(s.subjectId, s.subject) }
@@ -256,6 +279,62 @@ fun AddEditClassDialog(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    if (existingSession == null && selectedTimetables.size >= 2) {
+                        val chosenTimetable = selectedTimetables.firstOrNull { it.id == targetTimetableId }
+                            ?: selectedTimetables.first()
+                        Text(
+                            text = "Timetable",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.textSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { size ->
+                                    timetableAnchorWidth = with(density) { size.width.toDp() }
+                                },
+                        ) {
+                            CompactDropdownField(
+                                text = chosenTimetable.name,
+                                isPlaceholder = false,
+                                onClick = { timetableMenuExpanded = true },
+                            )
+                            AppDropdownMenu(
+                                expanded = timetableMenuExpanded,
+                                onDismissRequest = { timetableMenuExpanded = false },
+                                anchorWidth = timetableAnchorWidth.takeIf { it > 0.dp },
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                selectedTimetables.forEach { tt ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = tt.name,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontSize = 13.sp,
+                                                    fontWeight = if (tt.id == chosenTimetable.id) {
+                                                        FontWeight.SemiBold
+                                                    } else {
+                                                        FontWeight.Medium
+                                                    },
+                                                ),
+                                                color = if (tt.id == chosenTimetable.id) palette.accent else palette.textPrimary,
+                                            )
+                                        },
+                                        onClick = {
+                                            targetTimetableId = tt.id
+                                            timetableMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
                     // Subject Selector
                     Text(
                         text = "Subject *",
@@ -786,7 +865,7 @@ fun AddEditClassDialog(
                                 defaultPoints = defaultPoints,
                                 colorValue = colorValue,
                             )
-                            onSave(session)
+                            onSave(targetTimetableId, session)
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
@@ -842,9 +921,15 @@ fun AddEditClassDialog(
             existing = null,
             onDismiss = { showQuickAddSubject = false },
             onCleanupAbandonedPhoto = onCleanupAbandonedPhoto,
-            onSave = { subName, iconKey, imagePath, subColor ->
+            onSave = { subName, iconKey, imagePath, subColor, excludeFromGrantAttendance ->
                 scope.launch {
-                    val created = onCreateSubject(subName, iconKey, imagePath, subColor)
+                    val created = onCreateSubject(
+                        subName,
+                        iconKey,
+                        imagePath,
+                        subColor,
+                        excludeFromGrantAttendance,
+                    )
                     selectedSubjectValue = created.id
                     legacySubjectName = null
                     subjectError = null

@@ -71,10 +71,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.ClassSession
+import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.data.model.TimetableScheduleMode
+import com.obhirup.attendease.domain.TimetableBoundsEngine
 import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.domain.sortedChronologically
 import com.obhirup.attendease.ui.components.AppAlertDialog
-import com.obhirup.attendease.ui.components.AppDropdownMenu
+import com.obhirup.attendease.ui.components.MultiTimetableSelector
 import com.obhirup.attendease.ui.components.predictiveBackCompactGraphicsLayer
 import com.obhirup.attendease.ui.components.rememberPredictiveBackScrubState
 import com.obhirup.attendease.ui.state.AttendEaseUiState
@@ -91,41 +94,46 @@ fun RoutineScreen(
     onToggleSessionSelection: (String) -> Unit,
     onToggleSelectAll: (List<String>) -> Unit,
     onClearSelection: () -> Unit,
-    onCopySelected: (dayOfWeek: Int, selectedSessions: List<ClassSession>) -> Unit,
-    onDeleteSelected: (Set<String>) -> Unit,
+    onCopySelected: (dayOfWeek: Int, selectedEntries: List<Pair<String, ClassSession>>) -> Unit,
+    onDeleteSelected: (Map<String, Set<String>>) -> Unit,
     onPruneSelection: (Set<String>) -> Unit,
     onReportVerticalOverflow: (Boolean) -> Unit,
     onOpenCalendarView: () -> Unit,
     onSwitchTimetable: (String) -> Unit,
+    onToggleSelectedTimetable: (String) -> Unit,
+    onToggleViewAllTimetables: (Boolean) -> Unit,
     onOpenManageTimetables: () -> Unit,
     onAddClassClick: (dayOfWeek: Int) -> Unit,
-    onEditClassClick: (ClassSession) -> Unit,
-    onAddNextClassClick: (ClassSession) -> Unit,
-    onCopyClassClick: (ClassSession) -> Unit,
-    onCopyDayClick: (dayOfWeek: Int, sessions: List<ClassSession>) -> Unit,
-    onDeleteClassSession: (String) -> Unit,
+    onEditClassClick: (timetableId: String, ClassSession) -> Unit,
+    onAddNextClassClick: (timetableId: String, ClassSession) -> Unit,
+    onCopyClassClick: (timetableId: String, ClassSession) -> Unit,
+    onCopyDayClick: (dayOfWeek: Int, timetableId: String, sessions: List<ClassSession>) -> Unit,
+    onDeleteClassSession: (timetableId: String, String) -> Unit,
     canHandleSelectionBack: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val todayIndex = remember { (LocalDate.now().dayOfWeek.value - 1).coerceIn(0, 6) }
     val pagerState = rememberPagerState(initialPage = todayIndex, pageCount = { 7 })
     val pageOverflowMap = remember { mutableStateMapOf<Int, Boolean>() }
 
-    val activeTimetable = uiState.activeTimetable
     val activeTimetables = uiState.activeTimetables
+    val selectedTimetables = uiState.selectedTimetables
+    val singleSelectedTimetable = selectedTimetables.singleOrNull()
     val currentDayOfWeek = pagerState.currentPage + 1
-    val currentDaySessions = activeTimetable?.sessionsForDay(currentDayOfWeek).orEmpty()
+    val currentDayEntries = remember(selectedTimetables, currentDayOfWeek) {
+        aggregateWeekdayEntries(selectedTimetables, currentDayOfWeek)
+    }
+    val currentDaySessions = remember(currentDayEntries) {
+        currentDayEntries.map { it.second }
+    }
     val isSelectionMode = selectedSessionIds.isNotEmpty()
     val allCurrentDaySelected = currentDaySessions.isNotEmpty() &&
         currentDaySessions.all { it.id in selectedSessionIds }
 
-    var timetableDropdownExpanded by remember { mutableStateOf(false) }
-    var timetableAnchorWidth by remember { mutableStateOf(0.dp) }
     var sessionPendingOverview by remember { mutableStateOf<ClassSession?>(null) }
-    var sessionPendingDelete by remember { mutableStateOf<ClassSession?>(null) }
+    var sessionPendingDelete by remember { mutableStateOf<Pair<String, ClassSession>?>(null) }
 
     val selectionScrubState = rememberPredictiveBackScrubState()
     val latestOnClearSelection by rememberUpdatedState(onClearSelection)
@@ -145,7 +153,7 @@ fun RoutineScreen(
         )
     }
 
-    LaunchedEffect(pagerState.currentPage, activeTimetable?.id) {
+    LaunchedEffect(pagerState.currentPage, uiState.selectedTimetableIdsResolved) {
         onClearSelection()
     }
 
@@ -154,8 +162,8 @@ fun RoutineScreen(
     }
 
     val currentPageOverflow = pageOverflowMap[pagerState.currentPage] ?: false
-    LaunchedEffect(activeTimetable?.id, pagerState.currentPage, currentPageOverflow) {
-        onReportVerticalOverflow(if (activeTimetable == null) false else currentPageOverflow)
+    LaunchedEffect(selectedTimetables, pagerState.currentPage, currentPageOverflow) {
+        onReportVerticalOverflow(if (selectedTimetables.isEmpty()) false else currentPageOverflow)
     }
 
     val fabBottomPadding by animateDpAsState(
@@ -183,16 +191,20 @@ fun RoutineScreen(
                     onToggleSelectAll(currentDaySessions.map { it.id })
                 },
                 onCopySelected = {
-                    val chosen = currentDaySessions
-                        .filter { it.id in selectedSessionIds }
-                        .sortedChronologically()
+                    val chosen = currentDayEntries
+                        .filter { it.second.id in selectedSessionIds }
+                        .map { it.first.id to it.second }
                     if (chosen.isNotEmpty()) {
                         onCopySelected(currentDayOfWeek, chosen)
                     }
                 },
                 onDeleteSelected = {
-                    if (selectedSessionIds.isNotEmpty()) {
-                        onDeleteSelected(selectedSessionIds)
+                    val byTimetable = currentDayEntries
+                        .filter { it.second.id in selectedSessionIds }
+                        .groupBy({ it.first.id }, { it.second.id })
+                        .mapValues { (_, ids) -> ids.toSet() }
+                    if (byTimetable.isNotEmpty()) {
+                        onDeleteSelected(byTimetable)
                     }
                 },
                 normalTitleContent = {
@@ -239,96 +251,16 @@ fun RoutineScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .onSizeChanged { size ->
-                                    timetableAnchorWidth = with(density) { size.width.toDp() }
-                                },
-                        ) {
-                            val pillShape = RoundedCornerShape(14.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(pillShape)
-                                    .background(palette.surface, pillShape)
-                                    .border(1.dp, palette.border, pillShape)
-                                    .clickable { timetableDropdownExpanded = true }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = activeTimetable?.name ?: "Select a Timetable",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = if (activeTimetable != null) {
-                                        palette.textPrimary
-                                    } else {
-                                        palette.textMuted
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = "Switch Timetable",
-                                    tint = palette.textSecondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-
-                            AppDropdownMenu(
-                                expanded = timetableDropdownExpanded,
-                                onDismissRequest = { timetableDropdownExpanded = false },
-                                anchorWidth = timetableAnchorWidth.takeIf { it > 0.dp },
-                                shape = RoundedCornerShape(16.dp),
-                            ) {
-                                if (activeTimetables.isEmpty()) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "No active timetables",
-                                                color = palette.textMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        onClick = { timetableDropdownExpanded = false },
-                                        enabled = false,
-                                    )
-                                } else {
-                                    activeTimetables.forEach { tt ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = tt.name,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    fontWeight = if (tt.id == activeTimetable?.id) {
-                                                        FontWeight.Bold
-                                                    } else {
-                                                        FontWeight.Normal
-                                                    },
-                                                    color = if (tt.id == activeTimetable?.id) {
-                                                        palette.accent
-                                                    } else {
-                                                        palette.textPrimary
-                                                    },
-                                                )
-                                            },
-                                            onClick = {
-                                                timetableDropdownExpanded = false
-                                                onSwitchTimetable(tt.id)
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        MultiTimetableSelector(
+                            activeTimetables = activeTimetables,
+                            selectedTimetables = selectedTimetables,
+                            viewAllTimetables = uiState.settings.viewAllTimetables,
+                            onSelectSingle = onSwitchTimetable,
+                            onToggleTimetable = onToggleSelectedTimetable,
+                            onToggleViewAll = onToggleViewAllTimetables,
+                            allTimetablesOrderSource = uiState.store.timetables,
+                            modifier = Modifier.weight(1f),
+                        )
 
                         Spacer(modifier = Modifier.width(8.dp))
 
@@ -348,6 +280,69 @@ fun RoutineScreen(
                                 tint = palette.textPrimary,
                                 modifier = Modifier.size(19.dp),
                             )
+                        }
+                    }
+
+                    if (singleSelectedTimetable != null &&
+                        singleSelectedTimetable.scheduleMode != TimetableScheduleMode.ONGOING
+                    ) {
+                        val boundsResolution = remember(
+                            singleSelectedTimetable,
+                            uiState.store.records,
+                            uiState.store.holidays,
+                            uiState.settings,
+                        ) {
+                            if (singleSelectedTimetable.scheduleMode == TimetableScheduleMode.FIXED_CLASS_COUNT) {
+                                TimetableBoundsEngine.resolve(
+                                    timetable = singleSelectedTimetable,
+                                    sessions = singleSelectedTimetable.sessions,
+                                    records = uiState.store.records,
+                                    holidays = uiState.store.holidays,
+                                    settings = uiState.settings,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                        val boundParts = TimetableBoundsEngine.formatBoundSummaryParts(
+                            singleSelectedTimetable,
+                            boundsResolution,
+                        )
+                        if (boundParts != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.accent.copy(alpha = 0.12f))
+                                    .border(1.dp, palette.accent.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = boundParts.startText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = palette.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (boundParts.endText != null) {
+                                    Text(
+                                        text = boundParts.endText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = palette.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -429,7 +424,7 @@ fun RoutineScreen(
                 }
             }
 
-            if (activeTimetable == null) {
+            if (selectedTimetables.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -481,17 +476,21 @@ fun RoutineScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) { pageIndex ->
                     val dayOfWeek = pageIndex + 1
-                    val sessions = remember(activeTimetable, dayOfWeek) {
-                        activeTimetable.sessionsForDay(dayOfWeek)
+                    val entries = remember(selectedTimetables, dayOfWeek) {
+                        aggregateWeekdayEntries(selectedTimetables, dayOfWeek)
+                    }
+                    val sessions = remember(entries) { entries.map { it.second } }
+                    val hasMultipleTimetablesOnDay = remember(selectedTimetables, dayOfWeek) {
+                        selectedTimetables.count { it.sessionsForDay(dayOfWeek).isNotEmpty() } >= 2
                     }
                     val listState = rememberLazyListState()
                     val canScroll = listState.canScrollForward || listState.canScrollBackward
 
-                    LaunchedEffect(canScroll, sessions.size) {
+                    LaunchedEffect(canScroll, entries.size) {
                         pageOverflowMap[pageIndex] = canScroll
                     }
 
-                    if (sessions.isEmpty()) {
+                    if (entries.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -546,40 +545,46 @@ fun RoutineScreen(
                                         color = palette.textSecondary,
                                     )
                                     if (!isSelectionMode) {
-                                        OutlinedButton(
-                                            onClick = { onCopyDayClick(dayOfWeek, sessions) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = palette.accent,
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ContentCopy,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Copy",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                        val primaryTtId = entries.firstOrNull()?.first?.id
+                                            ?: singleSelectedTimetable?.id
+                                            ?: uiState.activeTimetable?.id
+                                        if (primaryTtId != null) {
+                                            OutlinedButton(
+                                                onClick = { onCopyDayClick(dayOfWeek, primaryTtId, sessions) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.40f)),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = palette.accent,
                                                 ),
-                                            )
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ContentCopy,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Copy",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
 
                             items(
-                                items = sessions,
-                                key = { it.id },
+                                items = entries,
+                                key = { "${it.first.id}|${it.second.id}" },
                                 contentType = { "timetable_class_card" },
-                            ) { session ->
+                            ) { (owningTimetable, session) ->
                                 val resolvedSubject = uiState.findSubject(session.subjectId, session.subject)
                                 val resolvedTeacher = session.teacherId?.let { uiState.teacherById(it) }
+                                val orderIndex = uiState.store.timetables.indexOfFirst { it.id == owningTimetable.id }
                                 ClassSessionCard(
                                     session = session,
                                     resolvedSubject = resolvedSubject,
@@ -587,11 +592,17 @@ fun RoutineScreen(
                                     usePointsSystem = uiState.settings.usePointsSystem,
                                     isSelectionMode = isSelectionMode,
                                     isSelected = session.id in selectedSessionIds,
+                                    showTimetableBadge = hasMultipleTimetablesOnDay,
+                                    timetableId = owningTimetable.id,
+                                    timetableName = owningTimetable.name,
+                                    timetableColorKey = owningTimetable.colorKey,
+                                    timetableOrderIndex = orderIndex,
+                                    useAccentWhenSingleDefault = selectedTimetables.size <= 1,
                                     onOverview = { sessionPendingOverview = session },
-                                    onEdit = { onEditClassClick(session) },
-                                    onAddNextClass = { onAddNextClassClick(session) },
-                                    onCopy = { onCopyClassClick(session) },
-                                    onDelete = { sessionPendingDelete = session },
+                                    onEdit = { onEditClassClick(owningTimetable.id, session) },
+                                    onAddNextClass = { onAddNextClassClick(owningTimetable.id, session) },
+                                    onCopy = { onCopyClassClick(owningTimetable.id, session) },
+                                    onDelete = { sessionPendingDelete = owningTimetable.id to session },
                                     onLongClick = { onToggleSessionSelection(session.id) },
                                 )
                             }
@@ -602,7 +613,7 @@ fun RoutineScreen(
         }
 
         AnimatedVisibility(
-            visible = activeTimetable != null && !isSelectionMode,
+            visible = selectedTimetables.isNotEmpty() && !isSelectionMode,
             enter = AppMotion.minimalBackEnterTransition(
                 disableAnimations = palette.disableAnimations,
             ),
@@ -651,7 +662,7 @@ fun RoutineScreen(
         )
     }
 
-    sessionPendingDelete?.let { target ->
+    sessionPendingDelete?.let { (owningTtId, target) ->
         AppAlertDialog(
             onDismissRequest = { sessionPendingDelete = null },
             title = {
@@ -671,7 +682,7 @@ fun RoutineScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteClassSession(target.id)
+                        onDeleteClassSession(owningTtId, target.id)
                         sessionPendingDelete = null
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -690,3 +701,24 @@ fun RoutineScreen(
         )
     }
 }
+
+private fun aggregateWeekdayEntries(
+    selectedTimetables: List<Timetable>,
+    dayOfWeek: Int,
+): List<Pair<Timetable, ClassSession>> =
+    selectedTimetables
+        .flatMapIndexed { ttIndex, tt ->
+            tt.sessionsForDay(dayOfWeek).map { session ->
+                Triple(ttIndex, tt, session)
+            }
+        }
+        .sortedWith(
+            compareBy<Triple<Int, Timetable, ClassSession>> { it.third.startHour }
+                .thenBy { it.third.startMinute }
+                .thenBy { it.third.endHour }
+                .thenBy { it.third.endMinute }
+                .thenBy { it.first }
+                .thenBy { it.second.name }
+                .thenBy { it.third.id },
+        )
+        .map { it.second to it.third }

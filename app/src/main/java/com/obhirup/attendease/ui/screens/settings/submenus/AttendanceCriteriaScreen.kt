@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,11 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -24,8 +29,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -33,9 +43,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.components.rememberCollapsingHeaderBehavior
+import com.obhirup.attendease.ui.screens.routine.TimetableTargetsDialog
+import com.obhirup.attendease.ui.screens.routine.formatPercentInput
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.theme.AppColors
 import com.obhirup.attendease.ui.theme.LocalAppPalette
@@ -56,10 +69,13 @@ fun AttendanceCriteriaScreen(
     onToggleUsePointsSystem: (Boolean) -> Unit,
     onToggleShowBunkPredictor: (Boolean) -> Unit,
     onToggleGrantOnCancelledDays: (Boolean) -> Unit,
+    onUpdateTimetableTargets: (timetableId: String, minPercentage: Double?, goalPercentage: Double?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
     val settings = uiState.settings
+    val activeTimetables = uiState.activeTimetables
+    var editingTargetsTimetable by remember { mutableStateOf<Timetable?>(null) }
     val selectedLateFg = if (palette.late.luminance() > 0.5f) {
         AppColors.PureBlack
     } else {
@@ -175,6 +191,96 @@ fun AttendanceCriteriaScreen(
                     ),
                 )
 
+                if (activeTimetables.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = palette.border)
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Per-Timetable Targets",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    activeTimetables.forEachIndexed { index, tt ->
+                        val hasCustom = tt.minAttendancePercentage != null || tt.targetAttendancePercentage != null
+                        val badgeLabel = if (!hasCustom) {
+                            "Default"
+                        } else {
+                            val minLabel = formatPercentInput(tt.minAttendancePercentage ?: settings.minAttendancePercent)
+                            val goalLabel = formatPercentInput(tt.targetAttendancePercentage ?: settings.goalAttendancePercent)
+                            "Min $minLabel% • Goal $goalLabel%"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { editingTargetsTimetable = tt }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = tt.name,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (hasCustom) palette.accent.copy(alpha = 0.14f) else palette.surfaceSubtle,
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (hasCustom) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (hasCustom) palette.accent else palette.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = palette.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (index < activeTimetables.lastIndex) {
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                CriteriaSwitchRow(
+                    title = "Use Points System",
+                    subtitle = "Turn off to count every class equally as 1",
+                    checked = settings.usePointsSystem,
+                    onCheckedChange = onToggleUsePointsSystem,
+                )
+
                 if (settings.usePointsSystem) {
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = palette.border)
@@ -242,22 +348,7 @@ fun AttendanceCriteriaScreen(
                     }
                 }
 
-                if (!settings.usePointsSystem) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                } else {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                HorizontalDivider(color = palette.border)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                CriteriaSwitchRow(
-                    title = "Use Points System",
-                    subtitle = "Turn off to count every class equally as 1",
-                    checked = settings.usePointsSystem,
-                    onCheckedChange = onToggleUsePointsSystem,
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = palette.border)
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -280,6 +371,18 @@ fun AttendanceCriteriaScreen(
                 )
             }
         }
+    }
+
+    editingTargetsTimetable?.let { target ->
+        TimetableTargetsDialog(
+            timetable = target,
+            globalMinPercent = settings.minAttendancePercent,
+            globalGoalPercent = settings.goalAttendancePercent,
+            onDismiss = { editingTargetsTimetable = null },
+            onSave = { minPct, goalPct ->
+                onUpdateTimetableTargets(target.id, minPct, goalPct)
+            },
+        )
     }
 }
 

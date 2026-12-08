@@ -53,6 +53,7 @@ class AttendEaseApp : Application() {
                     records = store.records,
                     settings = settings,
                     holidays = store.holidays,
+                    additionalTimetables = store.timetables.filter { !it.isArchived },
                 )
             }
         }
@@ -63,6 +64,7 @@ class AttendEaseApp : Application() {
         records: List<AttendanceRecord>,
         settings: AppSettings,
         holidays: List<Holiday>,
+        additionalTimetables: List<Timetable> = emptyList(),
     ) {
         applicationScope.launch {
             notificationScheduler.syncReminders(
@@ -71,7 +73,19 @@ class AttendEaseApp : Application() {
                 records = records,
                 settings = settings,
                 holidays = holidays,
+                additionalTimetables = additionalTimetables,
             )
         }
+    }
+
+    fun cancelDeliveredNotifications(
+        sessionIds: Collection<String>,
+        dateKey: String,
+    ) {
+        notificationScheduler.cancelDeliveredNotificationsForOccurrence(
+            context = this@AttendEaseApp,
+            sessionIds = sessionIds,
+            dateKey = dateKey,
+        )
     }
 }

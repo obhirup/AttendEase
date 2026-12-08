@@ -7,7 +7,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
-[![Release](https://img.shields.io/badge/Release-v0.3.7--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.7-beta)
+[![Release](https://img.shields.io/badge/Release-v0.3.8--beta-orange)](https://github.com/obhirup/AttendEase/releases/tag/v0.3.8-beta)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -22,12 +22,12 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 
 ---
 
-## What's New in v0.3.7-beta
+## What's New in v0.3.8-beta
 
-- **1:1 Live-Gliding GlassNavBar:** `Daily`, `Timetable`, `Dashboard`, and `Settings` now run in a warm `HorizontalPager` driven 1:1 by the `GlassNavBar` lens with absolute-X pointer tracking, catch-up glide on remote hold/drag, and M3 Expressive spring settle.
-- **Vertical Spring Overscroll:** Smooth vertical-only spring overscroll bounce at true top and bottom scroll edges across screens.
-- **Predictive Back & Shared Axis X Navigation:** Native Android Predictive Back (`android:enableOnBackInvokedCallback="true"`) with edge-aware Shared Axis X transitions across sub-screen depths and zero brightness flash.
-- **Focus Mode Motion Bypass:** Respects **Disable Animations** across overscroll bounce, predictive back scrubbing, and screen transitions.
+- **Multi-Timetable Viewing (`Single` / `Selected` / `All`):** Aggregate one, several, or all active timetables simultaneously across Daily Attendance, Timetable, Dashboard, Activity Heatmap, and History.
+- **Schedule Bounds & Per-Timetable Targets:** Configure optional `Specific Month`, `Date Range`, or `Fixed Class Count` bounds alongside per-timetable Minimum and Goal attendance targets.
+- **Timetable Color Coding & Subject Exclusion:** Assign theme-tuned timetable colors to class/subject/history icons (with monochrome pill fallback) and exclude specific subjects from attendance calculations.
+- **Reminder Suppression & UI Polish:** Suppresses reminders for already-marked classes, auto-dismisses delivered alerts on mark, and refines Daily cards, `LogEditDialog`, `Edit Timetable`, Heatmap squares, `Criteria & Goals`, and `Configure Weekly Off Days`.
 
 ---
 
@@ -57,7 +57,7 @@ Starting with **v0.3.0-beta**, AttendEase has been rewritten from Flutter into n
 
 ### Offline Privacy & Local Backup
 - All timetables, attendance logs, settings, and teacher photos stay strictly on-device using Jetpack DataStore and local JSON storage.
-- Export and import portable JSON backups via Android's Storage Access Framework (`v0.2.0-beta`, `v0.3.0-beta`, `v0.3.5-beta`, and `v0.3.6-beta` backups supported).
+- Export and import portable JSON backups via Android's Storage Access Framework (`v0.2.0-beta` through `v0.3.8-beta` backups supported).
 
 ---
 

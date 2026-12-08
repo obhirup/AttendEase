@@ -40,6 +40,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
                     records = store.records,
                     settings = settings,
                     holidays = store.holidays,
+                    additionalTimetables = store.timetables.filter { !it.isArchived },
                 )
             } finally {
                 pendingResult.finish()

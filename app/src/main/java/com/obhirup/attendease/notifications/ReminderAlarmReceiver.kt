@@ -38,14 +38,25 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             ?: "Tap to open AttendEase and check today's timetable."
         val sessionId = intent.getStringExtra(NotificationScheduler.EXTRA_SESSION_ID)
         val dateKey = intent.getStringExtra(NotificationScheduler.EXTRA_DATE_KEY)
+        val timetableId = intent.getStringExtra(NotificationScheduler.EXTRA_TIMETABLE_ID)
 
         val app = appContext as? AttendEaseApp
         if (app != null && !sessionId.isNullOrBlank() && !dateKey.isNullOrBlank()) {
             val pendingResult = goAsync()
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
+                    val settings = app.settingsRepository.getCurrentSettings()
                     val store = app.attendanceRepository.load()
-                    if (NotificationScheduler.isOccurrenceCancelled(store.records, sessionId, dateKey)) {
+                    if (NotificationScheduler.shouldSuppressReminder(
+                            settings = settings,
+                            timetables = store.timetables,
+                            records = store.records,
+                            holidays = store.holidays,
+                            sessionId = sessionId,
+                            dateKey = dateKey,
+                            timetableId = timetableId,
+                        )
+                    ) {
                         return@launch
                     }
                     postReminderNotification(

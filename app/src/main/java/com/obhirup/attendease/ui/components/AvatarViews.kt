@@ -106,12 +106,13 @@ fun SubjectAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     cornerRadius: Dp = 12.dp,
+    tintColorOverride: Color? = null,
 ) {
     val palette = LocalAppPalette.current
     val badgeColor = if (palette.monochromeMode) {
         palette.accent
     } else {
-        subject.colorValue?.let { Color(it.toInt()) } ?: palette.accent
+        tintColorOverride ?: subject.colorValue?.let { Color(it.toInt()) } ?: palette.accent
     }
     val bitmap = rememberLocalBitmap(subject.imagePath)
     val shape = RoundedCornerShape(cornerRadius)
@@ -211,6 +212,7 @@ fun SessionSubjectAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
     cornerRadius: Dp = 10.dp,
+    tintColorOverride: Color? = null,
 ) {
     val displaySubject = resolvedSubject ?: Subject(
         id = session.subjectId.orEmpty(),
@@ -223,6 +225,7 @@ fun SessionSubjectAvatar(
         modifier = modifier,
         size = size,
         cornerRadius = cornerRadius,
+        tintColorOverride = tintColorOverride,
     )
 }
 

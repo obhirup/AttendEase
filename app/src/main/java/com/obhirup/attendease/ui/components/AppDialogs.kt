@@ -246,10 +246,10 @@ fun AppDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     anchorWidth: Dp? = null,
-    offset: DpOffset = DpOffset(0.dp, 0.dp),
+    offset: DpOffset = DpOffset(0.dp, 6.dp),
     scrollState: ScrollState = rememberScrollState(),
     properties: PopupProperties = PopupProperties(focusable = true),
-    shape: Shape = RoundedCornerShape(14.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     blurBackground: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -258,12 +258,8 @@ fun AppDropdownMenu(
     }
     val palette = LocalAppPalette.current
     val resolvedModifier = if (anchorWidth != null) modifier.width(anchorWidth) else modifier
-    val containerColor = if (palette.amoledMode) palette.surfaceSubtle else palette.surface
-    val borderColor = if (palette.amoledMode) {
-        palette.dialogBorder
-    } else {
-        lerp(palette.dialogBorder, palette.textPrimary, if (palette.isDark) 0.16f else 0.14f)
-    }
+    val containerColor = palette.surface
+    val borderColor = palette.border
     val elevation = when {
         palette.amoledMode || palette.disableTranslucency -> 0.dp
         palette.monochromeMode -> 4.dp

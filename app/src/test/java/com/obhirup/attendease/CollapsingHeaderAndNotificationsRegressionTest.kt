@@ -159,6 +159,24 @@ class CollapsingHeaderAndNotificationsRegressionTest {
             status = AttendanceStatus.PRESENT,
         )
 
+        // When both concurrent classes are unmarked, all 4 triggers (2 start + 2 missed) get unique alarmIds
+        val unmarkedTriggers = NotificationScheduler.computeScheduledTriggers(
+            activeTimetable = tt,
+            records = emptyList(),
+            settings = AppSettings(
+                enableClassReminder = true,
+                classReminderLeadMinutes = 10,
+                enableMissedClassReminder = true,
+                missedReminderMinutesAfter = 5,
+            ),
+            holidays = emptyList(),
+            horizonDays = 7,
+            now = now,
+        )
+        assertEquals(4, unmarkedTriggers.size)
+        assertEquals(unmarkedTriggers.size, unmarkedTriggers.map { it.alarmId }.toSet().size)
+        assertTrue(unmarkedTriggers.any { it.sessionId == "sess_a" && it.type == ReminderType.CLASS_START && it.channelId == NotificationChannels.CLASS_CHANNEL_ID })
+
         val triggers = NotificationScheduler.computeScheduledTriggers(
             activeTimetable = tt,
             records = listOf(todayPresent),
@@ -173,11 +191,12 @@ class CollapsingHeaderAndNotificationsRegressionTest {
             now = now,
         )
 
-        // Today (Monday): labA start (1) [missed skipped because PRESENT], labB start + missed (2) => 3 triggers
-        assertEquals(3, triggers.size)
+        // Today (Monday): labA skipped entirely (already marked PRESENT), labB start + missed (2) => 2 triggers
+        assertEquals(2, triggers.size)
         val uniqueIds = triggers.map { it.alarmId }.toSet()
         assertEquals(triggers.size, uniqueIds.size)
-        assertTrue(triggers.any { it.sessionId == "sess_a" && it.type == ReminderType.CLASS_START && it.channelId == NotificationChannels.CLASS_CHANNEL_ID })
+        assertTrue(triggers.none { it.sessionId == "sess_a" })
+        assertTrue(triggers.any { it.sessionId == "sess_b" && it.type == ReminderType.CLASS_START && it.channelId == NotificationChannels.CLASS_CHANNEL_ID })
         assertTrue(triggers.any { it.sessionId == "sess_b" && it.type == ReminderType.MISSED_MARK && it.channelId == NotificationChannels.MISSED_CHANNEL_ID })
     }
 

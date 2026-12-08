@@ -49,6 +49,10 @@ data class AppPalette(
     val isDark: Boolean,
     val disableTranslucency: Boolean = false,
     val dialogBorder: Color = border,
+    val heatmapHoliday: Color = surfaceSubtle,
+    val heatmapHolidayBorder: Color = border,
+    val heatmapCancelled: Color = AppColors.PureBlack,
+    val heatmapCancelledBorder: Color = border,
 ) {
     val disableAnimations: Boolean
         get() = !animationsEnabled
@@ -60,7 +64,91 @@ data class AppPalette(
             AppColors.PureBlack.copy(alpha = if (isDark) 0.30f else 0.08f)
         }
 
+    val statTileConductedBorder: Color
+        get() = textPrimary.copy(alpha = if (isDark) 0.22f else 0.18f)
+
+    val statTilePresentBorder: Color
+        get() = if (monochromeMode) textSecondary.copy(alpha = 0.36f) else present.copy(alpha = 0.40f)
+
+    val statTileAbsentBorder: Color
+        get() = if (monochromeMode) textMuted.copy(alpha = 0.42f) else absent.copy(alpha = 0.40f)
+
+    val statTileCancelledBorder: Color
+        get() = textMuted.copy(alpha = 0.38f)
+
     fun animDurationMillis(defaultMillis: Int): Int = if (animationsEnabled) defaultMillis else 0
+
+    /**
+     * Resolves a deterministic timetable indicator accent color across all 6 theme states.
+     * In [monochromeMode], returns neutral [textSecondary] without chromatic hue.
+     */
+    fun timetableIndicatorColor(timetableId: String, orderIndex: Int = -1): Color {
+        if (monochromeMode) return textSecondary
+        val paletteList = if (amoledMode) {
+            AppColors.AmoledTimetableIndicatorPalette
+        } else {
+            AppColors.TimetableIndicatorPalette
+        }
+        val index = if (orderIndex >= 0) {
+            orderIndex % paletteList.size
+        } else {
+            var hash = 0x811c9dc5L
+            for (ch in timetableId) {
+                hash = hash xor ch.code.toLong()
+                hash = (hash * 0x01000193L) and 0x7fffffffL
+            }
+            (hash % paletteList.size).toInt()
+        }
+        return paletteList[index]
+    }
+
+    /**
+     * Resolves a timetable's display accent color across all 6 theme states:
+     * - [monochromeMode] -> neutral [textSecondary] without chromatic hue
+     * - explicit [colorKey] -> curated [TimetableColorToken] (calmed on AMOLED)
+     * - `colorKey == null` -> [accent] in single-timetable mode, or deterministic indicator
+     *   palette color in multi-timetable mode / legend dots.
+     */
+    fun resolveTimetableColor(
+        timetableId: String,
+        colorKey: String? = null,
+        orderIndex: Int = -1,
+        useAccentWhenSingleDefault: Boolean = false,
+    ): Color {
+        if (monochromeMode) return textSecondary
+        TimetableColorToken.fromKey(colorKey)?.let { token ->
+            return token.colorFor(amoledMode)
+        }
+        if (useAccentWhenSingleDefault) return accent
+        return timetableIndicatorColor(timetableId, orderIndex)
+    }
+}
+
+enum class TimetableColorToken(
+    val key: String,
+    val label: String,
+    val lightOrDarkColor: Color,
+    val amoledColor: Color,
+) {
+    VIOLET("violet", "Violet", AppColors.IrisPastel, AppColors.AmoledIrisPastel),
+    INDIGO("indigo", "Indigo", AppColors.Indigo, AppColors.AmoledIndigo),
+    SKY("sky", "Sky", AppColors.SkyBlue, AppColors.AmoledSkyBlue),
+    TEAL("teal", "Teal", AppColors.Teal, AppColors.AmoledTeal),
+    EMERALD("emerald", "Emerald", AppColors.Emerald, AppColors.AmoledEmerald),
+    AMBER("amber", "Amber", AppColors.Amber, AppColors.AmoledAmber),
+    CORAL("coral", "Coral", AppColors.PastelRed, AppColors.AmoledPastelRed),
+    ROSE("rose", "Rose", AppColors.BabyPink, AppColors.AmoledBabyPink);
+
+    fun colorFor(amoledMode: Boolean): Color = if (amoledMode) amoledColor else lightOrDarkColor
+
+    companion object {
+        fun fromKey(key: String?): TimetableColorToken? =
+            if (key.isNullOrBlank()) {
+                null
+            } else {
+                entries.firstOrNull { it.key.equals(key.trim(), ignoreCase = true) }
+            }
+    }
 }
 
 val LocalAppPalette = staticCompositionLocalOf {
@@ -149,6 +237,10 @@ fun resolveAppPalette(
                 amoledMode = false,
                 isDark = false,
                 disableTranslucency = disableTranslucency,
+                heatmapHoliday = AppColors.LightFocusHeatmapHoliday,
+                heatmapHolidayBorder = AppColors.LightFocusHeatmapHolidayBorder,
+                heatmapCancelled = AppColors.PureBlack,
+                heatmapCancelledBorder = AppColors.LightHeatmapCancelledBorder,
             )
         }
         if (amoledMode) {
@@ -189,6 +281,10 @@ fun resolveAppPalette(
                 isDark = true,
                 disableTranslucency = disableTranslucency,
                 dialogBorder = AppColors.AmoledPopupBorder,
+                heatmapHoliday = AppColors.AmoledFocusHeatmapHoliday,
+                heatmapHolidayBorder = AppColors.AmoledFocusHeatmapHolidayBorder,
+                heatmapCancelled = AppColors.PureBlack,
+                heatmapCancelledBorder = AppColors.AmoledHeatmapCancelledBorder,
             )
         }
         return AppPalette(
@@ -227,6 +323,10 @@ fun resolveAppPalette(
             amoledMode = false,
             isDark = true,
             disableTranslucency = disableTranslucency,
+            heatmapHoliday = AppColors.DarkFocusHeatmapHoliday,
+            heatmapHolidayBorder = AppColors.DarkFocusHeatmapHolidayBorder,
+            heatmapCancelled = AppColors.PureBlack,
+            heatmapCancelledBorder = AppColors.DarkHeatmapCancelledBorder,
         )
     }
 
@@ -271,6 +371,10 @@ fun resolveAppPalette(
             amoledMode = false,
             isDark = false,
             disableTranslucency = disableTranslucency,
+            heatmapHoliday = AppColors.LightHeatmapHoliday,
+            heatmapHolidayBorder = AppColors.LightHeatmapHolidayBorder,
+            heatmapCancelled = AppColors.PureBlack,
+            heatmapCancelledBorder = AppColors.LightHeatmapCancelledBorder,
         )
     }
 
@@ -314,6 +418,10 @@ fun resolveAppPalette(
             isDark = true,
             disableTranslucency = disableTranslucency,
             dialogBorder = AppColors.AmoledPopupBorder,
+            heatmapHoliday = AppColors.AmoledHeatmapHoliday,
+            heatmapHolidayBorder = AppColors.AmoledHeatmapHolidayBorder,
+            heatmapCancelled = AppColors.PureBlack,
+            heatmapCancelledBorder = AppColors.AmoledHeatmapCancelledBorder,
         )
     }
 
@@ -355,5 +463,9 @@ fun resolveAppPalette(
         amoledMode = false,
         isDark = true,
         disableTranslucency = disableTranslucency,
+        heatmapHoliday = AppColors.DarkHeatmapHoliday,
+        heatmapHolidayBorder = AppColors.DarkHeatmapHolidayBorder,
+        heatmapCancelled = AppColors.PureBlack,
+        heatmapCancelledBorder = AppColors.DarkHeatmapCancelledBorder,
     )
 }

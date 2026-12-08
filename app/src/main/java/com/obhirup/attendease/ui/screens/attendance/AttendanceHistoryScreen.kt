@@ -68,13 +68,17 @@ import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.ClassSession
+import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.domain.AttendanceCalculator
 import com.obhirup.attendease.domain.HolidayPolicy
 import com.obhirup.attendease.domain.sortHistorySubjectNames
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AttendanceHeatmap
+import com.obhirup.attendease.ui.components.CatalogIcons
 import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.components.StatusBadge
+import com.obhirup.attendease.ui.components.SubjectAvatar
+import com.obhirup.attendease.ui.components.TimetableIndicatorBadge
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import java.time.LocalDate
@@ -110,11 +114,26 @@ fun AttendanceHistoryScreen(
 
     val usePoints = uiState.settings.usePointsSystem
 
-    val uniqueSubjects = remember(uiState.store.records) {
+    val selectedIds = remember(uiState.selectedTimetables) {
+        uiState.selectedTimetables.mapTo(hashSetOf()) { it.id }
+    }
+    val sessionOwnerById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
+        }
+    }
+    val uniqueSubjects = remember(uiState.store.records, selectedIds, sessionOwnerById) {
         val sorted = sortHistorySubjectNames(
             uiState.store.records
                 .asSequence()
                 .filter { it.isLogged }
+                .filter { rec ->
+                    selectedIds.isEmpty() ||
+                        rec.timetableId in selectedIds ||
+                        (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in selectedIds)
+                }
                 .map { it.subject }
                 .toList(),
         )
@@ -384,12 +403,18 @@ fun AttendanceHistoryScreen(
     editingPair?.let { (session, record) ->
         val inheritedCancelledGrant = uiState.settings.cancelledDayOverrides[record.date]
             ?: uiState.settings.grantAttendanceOnCancelledDays
+        val isSubjectGrantExcluded = AttendanceCalculator.isSubjectExcludedFromGrantAttendance(
+            record = record,
+            subjects = uiState.store.subjects,
+            timetables = uiState.store.timetables,
+        )
         LogEditDialog(
             session = session,
             record = record,
             defaultLateWeight = uiState.settings.lateWeight,
             usePointsSystem = uiState.settings.usePointsSystem,
             inheritedCancelledGrant = inheritedCancelledGrant,
+            isSubjectGrantExcluded = isSubjectGrantExcluded,
             onDismiss = { editingPair = null },
             onDelete = {
                 onDeleteRecord(record.id)
@@ -493,6 +518,37 @@ private fun HistoryListView(
     val palette = LocalAppPalette.current
     val dateDisplayFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
     val usePoints = uiState.settings.usePointsSystem
+    val timetablesById = remember(uiState.store.timetables) {
+        uiState.store.timetables.associateBy { it.id }
+    }
+    val sessionOwnerById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
+        }
+    }
+    val sessionById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, it) }
+            }
+        }
+    }
+    val isMultiSelected = uiState.selectedTimetables.size >= 2
+    val datesWithMultipleTimetables = remember(records, sessionOwnerById) {
+        records
+            .groupBy { it.date }
+            .filterValues { dayRecs ->
+                dayRecs
+                    .mapNotNull { rec ->
+                        rec.timetableId.takeIf { it.isNotBlank() } ?: sessionOwnerById[rec.classSessionId]
+                    }
+                    .distinct()
+                    .size >= 2
+            }
+            .keys
+    }
 
     if (records.isEmpty()) {
         Box(
@@ -556,6 +612,28 @@ private fun HistoryListView(
                     !HolidayPolicy.shouldGrantHolidayAttendance(parsedDate, uiState.settings, uiState.store.holidays)
             }
             val displayStatus = uiState.effectiveStatusForDisplay(rec)
+            val linkedSession = sessionById[rec.classSessionId]
+            val resolvedSubject = uiState.findSubject(linkedSession?.subjectId, rec.subject)
+                ?: Subject(
+                    id = linkedSession?.subjectId.orEmpty(),
+                    name = rec.subject,
+                    iconKey = CatalogIcons.ICON_KEY_GENERAL,
+                    colorValue = linkedSession?.colorValue,
+                )
+            val owningTtId = rec.timetableId.takeIf { it.isNotBlank() }
+                ?: sessionOwnerById[rec.classSessionId]
+            val owningTt = owningTtId?.let { timetablesById[it] }
+            val ttOrderIndex = owningTt?.let { tt ->
+                uiState.store.timetables.indexOfFirst { it.id == tt.id }
+            } ?: -1
+            val ttColor = owningTt?.let { tt ->
+                palette.resolveTimetableColor(
+                    timetableId = tt.id,
+                    colorKey = tt.colorKey,
+                    orderIndex = ttOrderIndex,
+                    useAccentWhenSingleDefault = !isMultiSelected && rec.date !in datesWithMultipleTimetables,
+                )
+            }
 
             AppCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -566,6 +644,13 @@ private fun HistoryListView(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    SubjectAvatar(
+                        subject = resolvedSubject,
+                        size = 36.dp,
+                        cornerRadius = 10.dp,
+                        tintColorOverride = ttColor,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                     ) {
@@ -586,7 +671,12 @@ private fun HistoryListView(
                             color = palette.textSecondary,
                         )
                         val isCancelledGranted = rec.status == AttendanceStatus.CANCELLED &&
-                            AttendanceCalculator.isCancelledRecordGranted(rec, uiState.settings)
+                            AttendanceCalculator.isCancelledRecordGranted(
+                                record = rec,
+                                settings = uiState.settings,
+                                subjects = uiState.store.subjects,
+                                timetables = uiState.store.timetables,
+                            )
                         Spacer(modifier = Modifier.height(6.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -614,6 +704,13 @@ private fun HistoryListView(
                                 HistoryTagPill(
                                     text = "Holiday (Excluded)",
                                     color = palette.holiday,
+                                )
+                            }
+                            if (palette.monochromeMode && owningTt != null && (isMultiSelected || rec.date in datesWithMultipleTimetables)) {
+                                TimetableIndicatorBadge(
+                                    timetableId = owningTt.id,
+                                    timetableName = owningTt.name,
+                                    orderIndex = ttOrderIndex,
                                 )
                             }
                         }
@@ -685,24 +782,46 @@ private fun HistoryHeatmapView(
     val palette = LocalAppPalette.current
     val logHeaderFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US) }
 
-    val effectiveRecords = remember(uiState, subjectFilter, statusFilter) {
+    val selectedTimetables = uiState.selectedTimetables
+    val selectedIds = remember(selectedTimetables) {
+        selectedTimetables.mapTo(hashSetOf()) { it.id }
+    }
+    val sessionOwnerById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
+        }
+    }
+    val sessionById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, it) }
+            }
+        }
+    }
+    val effectiveRecords = remember(uiState, subjectFilter, statusFilter, selectedIds) {
         AttendanceCalculator.getEffectiveConductedRecords(
             records = uiState.store.records,
             settings = uiState.settings,
             holidays = uiState.store.holidays,
             timetables = uiState.store.timetables,
             filterTimetableId = null,
+            filterTimetableIds = selectedIds.takeIf { it.isNotEmpty() },
+            subjects = uiState.store.subjects,
         ).filter { rec ->
             (subjectFilter == AttendEaseUiState.FILTER_ALL_SUBJECTS || rec.subject == subjectFilter) &&
                 (statusFilter == null || uiState.effectiveStatusForDisplay(rec) == statusFilter)
         }
     }
-    val cancelledRecords = remember(uiState.store.records, subjectFilter, statusFilter) {
+    val cancelledRecords = remember(uiState.store.records, subjectFilter, statusFilter, selectedIds, sessionOwnerById) {
         if (statusFilter != null && statusFilter != AttendanceStatus.CANCELLED) {
             emptyList()
         } else {
             uiState.store.records.filter { rec ->
                 rec.status == AttendanceStatus.CANCELLED &&
+                    (selectedIds.isEmpty() || rec.timetableId in selectedIds ||
+                        (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in selectedIds)) &&
                     (subjectFilter == AttendEaseUiState.FILTER_ALL_SUBJECTS || rec.subject == subjectFilter)
             }
         }
@@ -720,7 +839,8 @@ private fun HistoryHeatmapView(
             settings = uiState.settings,
             holidays = uiState.store.holidays,
             cancelledRecords = cancelledRecords,
-            timetables = uiState.store.timetables,
+            timetables = selectedTimetables.ifEmpty { uiState.store.timetables },
+            subjects = uiState.store.subjects,
             onDateSelected = onSelectDate,
         )
         if (selectedDate != null) {
@@ -858,7 +978,12 @@ private fun HistoryCalendarView(
 
                             val activeRecords = dayRecords.filter { it.isConducted }
                             val grantedCancelled = dayRecords.filter {
-                                AttendanceCalculator.isCancelledRecordGranted(it, uiState.settings)
+                                AttendanceCalculator.isCancelledRecordGranted(
+                                    record = it,
+                                    settings = uiState.settings,
+                                    subjects = uiState.store.subjects,
+                                    timetables = uiState.store.timetables,
+                                )
                             }
                             val hasGrantedCancelled = grantedCancelled.isNotEmpty()
                             val hasAbsent = activeRecords.any {
@@ -956,8 +1081,42 @@ private fun SelectedDateLogsList(
 ) {
     val palette = LocalAppPalette.current
     val dateStr = HolidayPolicy.formatDate(date)
-    val dayRecords = remember(uiState.store.records, dateStr) {
-        uiState.store.records.filter { it.date == dateStr }
+    val selectedIds = remember(uiState.selectedTimetables) {
+        uiState.selectedTimetables.mapTo(hashSetOf()) { it.id }
+    }
+    val timetablesById = remember(uiState.store.timetables) {
+        uiState.store.timetables.associateBy { it.id }
+    }
+    val sessionOwnerById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
+        }
+    }
+    val sessionById = remember(uiState.store.timetables) {
+        buildMap {
+            uiState.store.timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, it) }
+            }
+        }
+    }
+    val dayRecords = remember(uiState.store.records, dateStr, selectedIds, sessionOwnerById) {
+        uiState.store.records.filter { rec ->
+            rec.date == dateStr && (
+                selectedIds.isEmpty() ||
+                    rec.timetableId in selectedIds ||
+                    (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in selectedIds)
+                )
+        }
+    }
+    val hasMultipleOnDate = remember(dayRecords, sessionOwnerById) {
+        dayRecords
+            .mapNotNull { rec ->
+                rec.timetableId.takeIf { it.isNotBlank() } ?: sessionOwnerById[rec.classSessionId]
+            }
+            .distinct()
+            .size >= 2
     }
 
     if (dayRecords.isEmpty()) {
@@ -973,6 +1132,28 @@ private fun SelectedDateLogsList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         dayRecords.forEach { rec ->
+            val linkedSession = sessionById[rec.classSessionId]
+            val resolvedSubject = uiState.findSubject(linkedSession?.subjectId, rec.subject)
+                ?: Subject(
+                    id = linkedSession?.subjectId.orEmpty(),
+                    name = rec.subject,
+                    iconKey = CatalogIcons.ICON_KEY_GENERAL,
+                    colorValue = linkedSession?.colorValue,
+                )
+            val owningTtId = rec.timetableId.takeIf { it.isNotBlank() }
+                ?: sessionOwnerById[rec.classSessionId]
+            val owningTt = owningTtId?.let { timetablesById[it] }
+            val ttOrderIndex = owningTt?.let { tt ->
+                uiState.store.timetables.indexOfFirst { it.id == tt.id }
+            } ?: -1
+            val ttColor = owningTt?.let { tt ->
+                palette.resolveTimetableColor(
+                    timetableId = tt.id,
+                    colorKey = tt.colorKey,
+                    orderIndex = ttOrderIndex,
+                    useAccentWhenSingleDefault = uiState.selectedTimetables.size <= 1 && !hasMultipleOnDate,
+                )
+            }
             AppCard(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onEditRecord(rec) },
@@ -983,29 +1164,54 @@ private fun SelectedDateLogsList(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = rec.subject,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SubjectAvatar(
+                            subject = resolvedSubject,
+                            size = 34.dp,
+                            cornerRadius = 9.dp,
+                            tintColorOverride = ttColor,
                         )
-                        if (rec.status != AttendanceStatus.CANCELLED && uiState.settings.usePointsSystem) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Points: ${formatWholeOrOneDecimalHistory(rec.points)} • Earned: ${formatOneDecimalHistory(rec.earnedPoints)}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = palette.textSecondary,
+                                text = rec.subject,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            if (palette.monochromeMode && owningTt != null && (uiState.selectedTimetables.size >= 2 || hasMultipleOnDate)) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                TimetableIndicatorBadge(
+                                    timetableId = owningTt.id,
+                                    timetableName = owningTt.name,
+                                    orderIndex = ttOrderIndex,
+                                )
+                            }
+                            if (rec.status != AttendanceStatus.CANCELLED && uiState.settings.usePointsSystem) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Points: ${formatWholeOrOneDecimalHistory(rec.points)} • Earned: ${formatOneDecimalHistory(rec.earnedPoints)}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = palette.textSecondary,
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     val isSelectedCancelledGranted = rec.status == AttendanceStatus.CANCELLED &&
-                        AttendanceCalculator.isCancelledRecordGranted(rec, uiState.settings)
+                        AttendanceCalculator.isCancelledRecordGranted(
+                            record = rec,
+                            settings = uiState.settings,
+                            subjects = uiState.store.subjects,
+                            timetables = uiState.store.timetables,
+                        )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         StatusBadge(status = uiState.effectiveStatusForDisplay(rec))
                         if (isSelectedCancelledGranted) {

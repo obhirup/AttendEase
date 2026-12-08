@@ -21,13 +21,23 @@ import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Teacher
 import com.obhirup.attendease.data.model.ThemeOption
 import com.obhirup.attendease.data.model.Timetable
+import com.obhirup.attendease.data.model.TimetableScheduleMode
 import com.obhirup.attendease.domain.AttendanceCalculator
 import com.obhirup.attendease.domain.AttendanceStatsSummary
+import com.obhirup.attendease.domain.CombinedGoalMetadata
 import com.obhirup.attendease.domain.CopyMergeMode
 import com.obhirup.attendease.domain.CopyRoutineResult
 import com.obhirup.attendease.domain.HeatmapGrid
 import com.obhirup.attendease.domain.HolidayPolicy
 import com.obhirup.attendease.domain.NextClassResult
+import com.obhirup.attendease.domain.TimetableBoundsEngine
+import com.obhirup.attendease.domain.TimetableBoundsResolution
+import com.obhirup.attendease.domain.computeCombinedGoalMetadata
+import com.obhirup.attendease.domain.hasMultipleTimetablesOnDate
+import com.obhirup.attendease.domain.reconcileTimetableSelection
+import com.obhirup.attendease.domain.resolveEffectiveGoal
+import com.obhirup.attendease.domain.resolveEffectiveMin
+import com.obhirup.attendease.domain.resolveSelectedTimetables
 import com.obhirup.attendease.domain.sortedAlphabetically
 import com.obhirup.attendease.notifications.NotificationScheduler
 import java.time.LocalDate
@@ -59,10 +69,22 @@ enum class AppTab(val index: Int, val navLabel: String, val screenTitle: String)
 }
 
 @Immutable
+data class DailySessionEntry(
+    val timetable: Timetable,
+    val session: ClassSession,
+    val record: AttendanceRecord,
+    val isActivelyScheduled: Boolean,
+    val isSubjectGrantExcluded: Boolean = false,
+)
+
+@Immutable
 data class DailyAttendanceViewState(
     val date: LocalDate,
     val timetableId: String,
     val sessions: List<ClassSession>,
+    val activeBoundsSessions: List<ClassSession> = sessions,
+    val sessionEntries: List<DailySessionEntry> = emptyList(),
+    val hasMultipleTimetablesOnDate: Boolean = false,
     val recordsBySessionId: Map<String, AttendanceRecord>,
     val isHoliday: Boolean,
     val holidayTitle: String?,
@@ -89,6 +111,8 @@ data class DashboardViewState(
     val effectiveHeatmapRecords: List<AttendanceRecord>,
     val cancelledHeatmapRecords: List<AttendanceRecord> = emptyList(),
     val heatmapGrid: HeatmapGrid,
+    val effectiveMinPercent: Double = 75.0,
+    val effectiveGoalPercent: Double = 85.0,
 )
 
 @Immutable
@@ -119,6 +143,62 @@ data class AttendEaseUiState(
     val activeTimetable: Timetable?
         get() = NotificationScheduler.resolveActiveTimetable(settings, store.timetables)
 
+    val selectedTimetables: List<Timetable>
+        get() = resolveSelectedTimetables(
+            allActiveTimetables = activeTimetables,
+            selectedTimetableIds = settings.selectedTimetableIds,
+            viewAllTimetables = settings.viewAllTimetables,
+            fallbackActiveTimetableId = activeTimetable?.id,
+        )
+
+    val selectedTimetableIdsResolved: Set<String>
+        get() = selectedTimetables.mapTo(linkedSetOf()) { it.id }
+
+    fun effectiveMinFor(timetable: Timetable? = activeTimetable): Double =
+        resolveEffectiveMin(timetable, settings.minAttendancePercent)
+
+    fun effectiveGoalFor(timetable: Timetable? = activeTimetable): Double =
+        resolveEffectiveGoal(timetable, settings.goalAttendancePercent)
+
+    fun combinedGoalMetadata(
+        timetables: List<Timetable> = selectedTimetables,
+        referenceDate: LocalDate = LocalDate.now(),
+    ): CombinedGoalMetadata = computeCombinedGoalMetadata(
+        selectedTimetables = timetables,
+        records = store.records,
+        settings = settings,
+        holidays = store.holidays,
+        referenceDate = referenceDate,
+    )
+
+    fun boundsResolutionFor(timetable: Timetable): TimetableBoundsResolution =
+        TimetableBoundsEngine.resolve(
+            timetable = timetable,
+            sessions = timetable.sessions,
+            records = store.records,
+            holidays = store.holidays,
+            settings = settings,
+        )
+
+    fun activeSessionsOn(date: LocalDate, timetable: Timetable): List<ClassSession> =
+        TimetableBoundsEngine.activeSessionsOn(
+            date = date,
+            timetable = timetable,
+            sessions = timetable.sessions,
+            records = store.records,
+            holidays = store.holidays,
+            settings = settings,
+        )
+
+    fun hasMultipleTimetablesOnDate(date: LocalDate): Boolean =
+        hasMultipleTimetablesOnDate(
+            date = date,
+            selectedTimetables = selectedTimetables,
+            records = store.records,
+            holidays = store.holidays,
+            settings = settings,
+        )
+
     fun findSubject(subjectId: String?, subjectName: String?): Subject? {
         if (!subjectId.isNullOrEmpty()) {
             store.subjects.firstOrNull { it.id == subjectId }?.let { return it }
@@ -143,14 +223,46 @@ data class AttendEaseUiState(
 
     fun dailyStateFor(date: LocalDate): DailyAttendanceViewState {
         val dateStr = HolidayPolicy.formatDate(date)
-        val tt = activeTimetable
-        val sessions = tt?.sessionsForDay(date.dayOfWeek.value).orEmpty()
+        val targetTimetables = selectedTimetables.ifEmpty { listOfNotNull(activeTimetable) }
         val dayRecords = store.records.filter { it.date == dateStr }
-        val recordsMap = sessions.associate { session ->
-            val matched = dayRecords.firstOrNull { it.classSessionId == session.id }
-                ?: AttendanceRecord(
+        val rawEntries = mutableListOf<Pair<Int, DailySessionEntry>>()
+
+        targetTimetables.forEachIndexed { ttOrder, tt ->
+            val activeBounds = TimetableBoundsEngine.activeSessionsOn(
+                date = date,
+                timetable = tt,
+                sessions = tt.sessions,
+                records = store.records,
+                holidays = store.holidays,
+                settings = settings,
+            )
+            val activeSessionIds = activeBounds.mapTo(hashSetOf()) { it.id }
+            val ttSessionById = tt.sessions.associateBy { it.id }
+            val loggedHistorical = dayRecords
+                .asSequence()
+                .filter { rec ->
+                    rec.isLogged &&
+                        rec.classSessionId !in activeSessionIds &&
+                        (rec.timetableId == tt.id || (rec.timetableId.isEmpty() && rec.classSessionId in ttSessionById))
+                }
+                .mapNotNull { rec ->
+                    ttSessionById[rec.classSessionId] ?: ClassSession(
+                        id = rec.classSessionId,
+                        subject = rec.subject,
+                        dayOfWeek = date.dayOfWeek.value,
+                        defaultPoints = rec.points,
+                    )
+                }
+                .distinctBy { it.id }
+                .toList()
+
+            fun resolveRecordFor(session: ClassSession): AttendanceRecord =
+                dayRecords.firstOrNull { rec ->
+                    rec.classSessionId == session.id &&
+                        (rec.timetableId == tt.id || rec.timetableId.isEmpty())
+                } ?: AttendanceRecord(
                     id = "rec_${session.id}_$dateStr",
-                    timetableId = tt?.id.orEmpty(),
+                    timetableId = tt.id,
                     classSessionId = session.id,
                     date = dateStr,
                     subject = session.subject,
@@ -160,8 +272,64 @@ data class AttendEaseUiState(
                     note = "",
                     updatedAt = dateStr,
                 )
-            session.id to matched
+
+            for (session in activeBounds) {
+                val rec = resolveRecordFor(session)
+                rawEntries.add(
+                    ttOrder to DailySessionEntry(
+                        timetable = tt,
+                        session = session,
+                        record = rec,
+                        isActivelyScheduled = true,
+                        isSubjectGrantExcluded = AttendanceCalculator.isSubjectExcludedFromGrantAttendance(
+                            record = rec,
+                            subjects = store.subjects,
+                            timetables = store.timetables,
+                        ),
+                    ),
+                )
+            }
+            for (session in loggedHistorical) {
+                val rec = resolveRecordFor(session)
+                rawEntries.add(
+                    ttOrder to DailySessionEntry(
+                        timetable = tt,
+                        session = session,
+                        record = rec,
+                        isActivelyScheduled = false,
+                        isSubjectGrantExcluded = AttendanceCalculator.isSubjectExcludedFromGrantAttendance(
+                            record = rec,
+                            subjects = store.subjects,
+                            timetables = store.timetables,
+                        ),
+                    ),
+                )
+            }
         }
+
+        val sortedEntries = rawEntries
+            .sortedWith(
+                compareBy<Pair<Int, DailySessionEntry>> { it.second.session.startHour }
+                    .thenBy { it.second.session.startMinute }
+                    .thenBy { it.second.session.endHour }
+                    .thenBy { it.second.session.endMinute }
+                    .thenBy { it.first }
+                    .thenBy { it.second.timetable.name }
+                    .thenBy { it.second.session.id },
+            )
+            .map { it.second }
+
+        val sessions = sortedEntries.map { it.session }
+        val activeBoundsSessions = sortedEntries.filter { it.isActivelyScheduled }.map { it.session }
+        val recordsMap = sortedEntries.associate { it.session.id to it.record }
+        val multipleTimetablesOnDate = hasMultipleTimetablesOnDate(
+            date = date,
+            selectedTimetables = targetTimetables,
+            records = store.records,
+            holidays = store.holidays,
+            settings = settings,
+        )
+
         val isHoliday = HolidayPolicy.isHoliday(date, settings, store.holidays)
         val holidayTitle = HolidayPolicy.getHolidayName(date, settings, store.holidays)
         val isWeekly = date.dayOfWeek.value in settings.weeklyHolidays
@@ -171,22 +339,29 @@ data class AttendEaseUiState(
         } else {
             false
         }
-        val allCancelled = sessions.isNotEmpty() && sessions.all { session ->
-            recordsMap[session.id]?.status == AttendanceStatus.CANCELLED
+        val allCancelled = sessions.isNotEmpty() && sortedEntries.all { entry ->
+            entry.record.status == AttendanceStatus.CANCELLED
         }
         val grantCancelled = if (!isHoliday && allCancelled) {
-            sessions.all { session ->
-                recordsMap[session.id]?.let {
-                    AttendanceCalculator.isCancelledRecordGranted(it, settings)
-                } == true
+            val eligibleEntries = sortedEntries.filterNot { it.isSubjectGrantExcluded }
+            eligibleEntries.isNotEmpty() && eligibleEntries.all { entry ->
+                AttendanceCalculator.isCancelledRecordGranted(
+                    record = entry.record,
+                    settings = settings,
+                    subjects = store.subjects,
+                    timetables = store.timetables,
+                )
             }
         } else {
             false
         }
         return DailyAttendanceViewState(
             date = date,
-            timetableId = tt?.id.orEmpty(),
+            timetableId = targetTimetables.firstOrNull()?.id.orEmpty(),
             sessions = sessions,
+            activeBoundsSessions = activeBoundsSessions,
+            sessionEntries = sortedEntries,
+            hasMultipleTimetablesOnDate = multipleTimetablesOnDate,
             recordsBySessionId = recordsMap,
             isHoliday = isHoliday,
             holidayTitle = holidayTitle,
@@ -202,12 +377,52 @@ data class AttendEaseUiState(
         referenceDate: LocalDate = LocalDate.now(),
     ): DashboardViewState {
         val allTimetables = store.timetables
+        val globalSelected = selectedTimetables
+        val useGlobalMulti = requestedFilterId == null && globalSelected.size >= 2
+
         val resolvedSelectedId = when {
+            useGlobalMulti -> FILTER_ALL_TIMETABLES
             requestedFilterId == FILTER_ALL_TIMETABLES && allTimetables.size > 1 -> FILTER_ALL_TIMETABLES
             requestedFilterId != null && allTimetables.any { it.id == requestedFilterId } -> requestedFilterId
+            globalSelected.size == 1 -> globalSelected.single().id
             else -> activeTimetable?.id ?: allTimetables.firstOrNull()?.id ?: FILTER_ALL_TIMETABLES
         }
         val effectiveFilterId = if (resolvedSelectedId == FILTER_ALL_TIMETABLES) null else resolvedSelectedId
+        val scopedTimetables = when {
+            effectiveFilterId != null -> allTimetables.filter { it.id == effectiveFilterId }
+            useGlobalMulti -> globalSelected
+            else -> allTimetables.filter { !it.isArchived }.ifEmpty { allTimetables }
+        }
+        val scopedIds = if (effectiveFilterId == null) {
+            scopedTimetables.mapTo(hashSetOf()) { it.id }
+        } else {
+            null
+        }
+        val singleFilteredTimetable = effectiveFilterId?.let { targetId ->
+            allTimetables.firstOrNull { it.id == targetId }
+        }
+        val combinedTargets = if (singleFilteredTimetable == null) {
+            computeCombinedGoalMetadata(
+                selectedTimetables = scopedTimetables,
+                records = store.records,
+                settings = settings,
+                holidays = store.holidays,
+                referenceDate = referenceDate,
+                subjects = store.subjects,
+            )
+        } else {
+            null
+        }
+        val effectiveMinPercent = if (singleFilteredTimetable != null) {
+            resolveEffectiveMin(singleFilteredTimetable, settings.minAttendancePercent)
+        } else {
+            combinedTargets?.effectiveMinPercent ?: settings.minAttendancePercent
+        }
+        val effectiveGoalPercent = if (singleFilteredTimetable != null) {
+            resolveEffectiveGoal(singleFilteredTimetable, settings.goalAttendancePercent)
+        } else {
+            combinedTargets?.effectiveGoalPercent ?: settings.goalAttendancePercent
+        }
 
         val stats = AttendanceCalculator.calculateStatistics(
             records = store.records,
@@ -216,6 +431,10 @@ data class AttendEaseUiState(
             timetables = allTimetables,
             filterTimetableId = effectiveFilterId,
             referenceDate = referenceDate,
+            effectiveMinPercent = effectiveMinPercent,
+            effectiveGoalPercent = effectiveGoalPercent,
+            filterTimetableIds = scopedIds,
+            subjects = store.subjects,
         )
         val effectiveRecords = AttendanceCalculator.getEffectiveConductedRecords(
             records = store.records,
@@ -224,15 +443,23 @@ data class AttendEaseUiState(
             timetables = allTimetables,
             filterTimetableId = effectiveFilterId,
             referenceDate = referenceDate,
+            filterTimetableIds = scopedIds,
+            subjects = store.subjects,
         )
-        val cancelledRecords = store.records.filter { rec ->
-            rec.status == AttendanceStatus.CANCELLED &&
-                (effectiveFilterId.isNullOrEmpty() || rec.timetableId == effectiveFilterId || rec.timetableId.isEmpty())
+        val sessionOwnerById = buildMap {
+            allTimetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
         }
-        val scopedTimetables = if (effectiveFilterId != null) {
-            allTimetables.filter { it.id == effectiveFilterId }
-        } else {
-            allTimetables
+        val cancelledRecords = store.records.filter { rec ->
+            rec.status == AttendanceStatus.CANCELLED && when {
+                !effectiveFilterId.isNullOrEmpty() ->
+                    rec.timetableId == effectiveFilterId || rec.timetableId.isEmpty()
+                scopedIds != null ->
+                    rec.timetableId in scopedIds ||
+                        (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in scopedIds)
+                else -> true
+            }
         }
         val heatmapGrid = AttendanceCalculator.buildHeatmapGrid(
             records = effectiveRecords,
@@ -243,6 +470,7 @@ data class AttendEaseUiState(
             holidays = store.holidays,
             cancelledRecords = cancelledRecords,
             timetables = scopedTimetables,
+            subjects = store.subjects,
         )
         return DashboardViewState(
             selectedFilterId = resolvedSelectedId,
@@ -250,6 +478,8 @@ data class AttendEaseUiState(
             effectiveHeatmapRecords = effectiveRecords,
             cancelledHeatmapRecords = cancelledRecords,
             heatmapGrid = heatmapGrid,
+            effectiveMinPercent = effectiveMinPercent,
+            effectiveGoalPercent = effectiveGoalPercent,
         )
     }
 
@@ -259,16 +489,26 @@ data class AttendEaseUiState(
         referenceDate: LocalDate = LocalDate.now(),
     ): HeatmapGrid {
         val allTimetables = store.timetables
+        val globalSelected = selectedTimetables
+        val useGlobalMulti = requestedFilterId == null && globalSelected.size >= 2
+
         val resolvedSelectedId = when {
+            useGlobalMulti -> FILTER_ALL_TIMETABLES
             requestedFilterId == FILTER_ALL_TIMETABLES && allTimetables.size > 1 -> FILTER_ALL_TIMETABLES
             requestedFilterId != null && allTimetables.any { it.id == requestedFilterId } -> requestedFilterId
+            globalSelected.size == 1 -> globalSelected.single().id
             else -> activeTimetable?.id ?: allTimetables.firstOrNull()?.id ?: FILTER_ALL_TIMETABLES
         }
         val effectiveFilterId = if (resolvedSelectedId == FILTER_ALL_TIMETABLES) null else resolvedSelectedId
-        val scopedTimetables = if (effectiveFilterId != null) {
-            allTimetables.filter { it.id == effectiveFilterId }
+        val scopedTimetables = when {
+            effectiveFilterId != null -> allTimetables.filter { it.id == effectiveFilterId }
+            useGlobalMulti -> globalSelected
+            else -> allTimetables.filter { !it.isArchived }.ifEmpty { allTimetables }
+        }
+        val scopedIds = if (effectiveFilterId == null) {
+            scopedTimetables.mapTo(hashSetOf()) { it.id }
         } else {
-            allTimetables
+            null
         }
         val effectiveRecords = AttendanceCalculator.getEffectiveConductedRecords(
             records = store.records,
@@ -277,10 +517,23 @@ data class AttendEaseUiState(
             timetables = allTimetables,
             filterTimetableId = effectiveFilterId,
             referenceDate = referenceDate,
+            filterTimetableIds = scopedIds,
+            subjects = store.subjects,
         )
+        val sessionOwnerById = buildMap {
+            allTimetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
+        }
         val cancelledRecords = store.records.filter { rec ->
-            rec.status == AttendanceStatus.CANCELLED &&
-                (effectiveFilterId.isNullOrEmpty() || rec.timetableId == effectiveFilterId || rec.timetableId.isEmpty())
+            rec.status == AttendanceStatus.CANCELLED && when {
+                !effectiveFilterId.isNullOrEmpty() ->
+                    rec.timetableId == effectiveFilterId || rec.timetableId.isEmpty()
+                scopedIds != null ->
+                    rec.timetableId in scopedIds ||
+                        (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in scopedIds)
+                else -> true
+            }
         }
         return AttendanceCalculator.buildYearHeatmapGrid(
             year = year,
@@ -291,6 +544,7 @@ data class AttendEaseUiState(
             holidays = store.holidays,
             cancelledRecords = cancelledRecords,
             timetables = scopedTimetables,
+            subjects = store.subjects,
         )
     }
 
@@ -311,9 +565,28 @@ data class AttendEaseUiState(
         } else {
             statusFilter
         }
+        val selected = selectedTimetables
+        val selectedIds = selected.mapTo(hashSetOf()) { it.id }
+        val sessionOwnerById = if (selectedIds.isNotEmpty()) {
+            buildMap {
+                store.timetables.forEach { tt ->
+                    tt.sessions.forEach { put(it.id, tt.id) }
+                }
+            }
+        } else {
+            emptyMap()
+        }
         return store.records
             .asSequence()
             .filter { it.isLogged }
+            .filter { rec ->
+                if (selectedIds.isEmpty()) {
+                    true
+                } else {
+                    rec.timetableId in selectedIds ||
+                        (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in selectedIds)
+                }
+            }
             .filter { subjectFilter.isNullOrEmpty() || subjectFilter == FILTER_ALL_SUBJECTS || it.subject == subjectFilter }
             .filter { effectiveStatusFilter == null || effectiveStatusForDisplay(it) == effectiveStatusFilter }
             .sortedWith(compareByDescending<AttendanceRecord> { it.date }.thenByDescending { it.updatedAt })
@@ -328,6 +601,7 @@ data class AttendEaseUiState(
 
 private data class ReminderSyncSnapshot(
     val activeTimetable: Timetable?,
+    val activeTimetables: List<Timetable>,
     val records: List<AttendanceRecord>,
     val settings: AppSettings,
     val holidays: List<Holiday>,
@@ -335,6 +609,7 @@ private data class ReminderSyncSnapshot(
     val relevantKey: Any
         get() = listOf(
             activeTimetable,
+            activeTimetables,
             records,
             holidays,
             settings.enableClassReminder,
@@ -353,6 +628,7 @@ class AttendEaseViewModel(
     private val onAppIconChanged: (AccentColor) -> Unit = {},
     private val onDeleteManagedAvatar: (String?) -> Unit = {},
     private val onSyncReminders: (Timetable?, List<AttendanceRecord>, AppSettings, List<Holiday>) -> Unit = { _, _, _, _ -> },
+    private val onCancelDeliveredNotifications: (Collection<String>, String) -> Unit = { _, _ -> },
     private val reminderSyncDebounceMs: Long = 80L,
 ) : ViewModel() {
 
@@ -409,6 +685,7 @@ class AttendEaseViewModel(
                 .map { state ->
                     ReminderSyncSnapshot(
                         activeTimetable = state.activeTimetable,
+                        activeTimetables = state.activeTimetables,
                         records = state.store.records,
                         settings = state.settings,
                         holidays = state.store.holidays,
@@ -440,10 +717,46 @@ class AttendEaseViewModel(
 
     // --- Timetable CRUD ---
 
-    fun createTimetable(name: String, onCreated: ((Timetable) -> Unit)? = null) {
+    fun createTimetable(
+        name: String,
+        scheduleMode: TimetableScheduleMode = TimetableScheduleMode.ONGOING,
+        scheduleStartDate: String? = null,
+        scheduleEndDate: String? = null,
+        scheduleYearMonth: String? = null,
+        targetClassCount: Int? = null,
+        minAttendancePercentage: Double? = null,
+        targetAttendancePercentage: Double? = null,
+        colorKey: String? = null,
+        onCreated: ((Timetable) -> Unit)? = null,
+    ) {
         viewModelScope.launch {
-            val created = attendanceRepository.createTimetable(name)
-            settingsRepository.setActiveTimetableId(created.id)
+            val created = attendanceRepository.createTimetable(
+                name = name,
+                scheduleMode = scheduleMode,
+                scheduleStartDate = scheduleStartDate,
+                scheduleEndDate = scheduleEndDate,
+                scheduleYearMonth = scheduleYearMonth,
+                targetClassCount = targetClassCount,
+                minAttendancePercentage = minAttendancePercentage,
+                targetAttendancePercentage = targetAttendancePercentage,
+                colorKey = colorKey,
+            )
+            val currentSettings = settingsRepository.getCurrentSettings()
+            val validActiveIds = attendanceRepository.state.value.timetables
+                .asSequence()
+                .filter { !it.isArchived }
+                .map { it.id }
+                .toSet()
+            val nextSelected = if (currentSettings.viewAllTimetables) {
+                (currentSettings.selectedTimetableIds intersect validActiveIds) + created.id
+            } else {
+                setOf(created.id)
+            }
+            settingsRepository.setTimetableSelection(
+                selectedIds = nextSelected,
+                viewAll = currentSettings.viewAllTimetables,
+                activeTimetableId = created.id,
+            )
             onCreated?.invoke(created)
         }
     }
@@ -457,9 +770,180 @@ class AttendEaseViewModel(
         }
     }
 
+    fun updateTimetableBounds(
+        timetableId: String,
+        scheduleMode: TimetableScheduleMode,
+        scheduleStartDate: String? = null,
+        scheduleEndDate: String? = null,
+        scheduleYearMonth: String? = null,
+        targetClassCount: Int? = null,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.updateTimetableBounds(
+                timetableId = timetableId,
+                scheduleMode = scheduleMode,
+                scheduleStartDate = scheduleStartDate,
+                scheduleEndDate = scheduleEndDate,
+                scheduleYearMonth = scheduleYearMonth,
+                targetClassCount = targetClassCount,
+            )
+        }
+    }
+
+    fun updateTimetableGoal(
+        timetableId: String,
+        targetAttendancePercentage: Double?,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.updateTimetableGoal(
+                timetableId = timetableId,
+                targetAttendancePercentage = targetAttendancePercentage,
+            )
+        }
+    }
+
+    fun updateTimetableTargets(
+        timetableId: String,
+        minAttendancePercentage: Double?,
+        targetAttendancePercentage: Double?,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.updateTimetableTargets(
+                timetableId = timetableId,
+                minAttendancePercentage = minAttendancePercentage,
+                targetAttendancePercentage = targetAttendancePercentage,
+            )
+        }
+    }
+
+    fun updateTimetableDetails(
+        timetableId: String,
+        name: String,
+        scheduleMode: TimetableScheduleMode,
+        scheduleStartDate: String? = null,
+        scheduleEndDate: String? = null,
+        scheduleYearMonth: String? = null,
+        targetClassCount: Int? = null,
+        minAttendancePercentage: Double? = null,
+        targetAttendancePercentage: Double? = null,
+        colorKey: String? = null,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.updateTimetableDetails(
+                timetableId = timetableId,
+                name = name,
+                scheduleMode = scheduleMode,
+                scheduleStartDate = scheduleStartDate,
+                scheduleEndDate = scheduleEndDate,
+                scheduleYearMonth = scheduleYearMonth,
+                targetClassCount = targetClassCount,
+                minAttendancePercentage = minAttendancePercentage,
+                targetAttendancePercentage = targetAttendancePercentage,
+                colorKey = colorKey,
+            )
+        }
+    }
+
     fun switchActiveTimetable(timetableId: String) {
         viewModelScope.launch {
-            settingsRepository.setActiveTimetableId(timetableId)
+            settingsRepository.setTimetableSelection(
+                selectedIds = setOf(timetableId),
+                viewAll = false,
+                activeTimetableId = timetableId,
+            )
+        }
+    }
+
+    fun setSelectedTimetableIds(timetableIds: Set<String>) {
+        viewModelScope.launch {
+            val active = attendanceRepository.state.value.timetables.filter { !it.isArchived }
+            val validIds = active.mapTo(hashSetOf()) { it.id }
+            val cleaned = timetableIds.intersect(validIds)
+            if (cleaned.isEmpty()) {
+                val fallback = active.firstOrNull()?.id
+                settingsRepository.setTimetableSelection(
+                    selectedIds = fallback?.let(::setOf) ?: emptySet(),
+                    viewAll = false,
+                    activeTimetableId = fallback,
+                )
+            } else {
+                val currentActive = settings.value.activeTimetableId
+                val nextActive = if (currentActive != null && currentActive in cleaned) {
+                    currentActive
+                } else {
+                    cleaned.first()
+                }
+                settingsRepository.setTimetableSelection(
+                    selectedIds = cleaned,
+                    viewAll = false,
+                    activeTimetableId = nextActive,
+                )
+            }
+        }
+    }
+
+    fun toggleSelectedTimetable(timetableId: String) {
+        viewModelScope.launch {
+            val active = attendanceRepository.state.value.timetables.filter { !it.isArchived }
+            val validIds = active.mapTo(hashSetOf()) { it.id }
+            if (timetableId !in validIds) return@launch
+
+            val currentSettings = settingsRepository.getCurrentSettings()
+            val currentSelected = resolveSelectedTimetables(
+                allActiveTimetables = active,
+                selectedTimetableIds = currentSettings.selectedTimetableIds,
+                viewAllTimetables = currentSettings.viewAllTimetables,
+                fallbackActiveTimetableId = currentSettings.activeTimetableId,
+            ).mapTo(linkedSetOf()) { it.id }
+
+            val toggled = if (timetableId in currentSelected) {
+                val remaining = currentSelected - timetableId
+                if (remaining.isEmpty()) currentSelected else remaining
+            } else {
+                currentSelected + timetableId
+            }
+            val nextActive = if (currentSettings.activeTimetableId in toggled) {
+                currentSettings.activeTimetableId
+            } else {
+                toggled.firstOrNull()
+            }
+            settingsRepository.setTimetableSelection(
+                selectedIds = toggled,
+                viewAll = false,
+                activeTimetableId = nextActive,
+            )
+        }
+    }
+
+    fun setViewAllTimetables(viewAll: Boolean) {
+        viewModelScope.launch {
+            val active = attendanceRepository.state.value.timetables.filter { !it.isArchived }
+            val currentSettings = settingsRepository.getCurrentSettings()
+            if (viewAll && active.isNotEmpty()) {
+                val validActive = currentSettings.activeTimetableId?.takeIf { id -> active.any { it.id == id } }
+                    ?: active.first().id
+                settingsRepository.setTimetableSelection(
+                    selectedIds = active.mapTo(linkedSetOf()) { it.id },
+                    viewAll = true,
+                    activeTimetableId = validActive,
+                )
+            } else {
+                val reconciled = reconcileTimetableSelection(
+                    allTimetables = attendanceRepository.state.value.timetables,
+                    selectedTimetableIds = if (currentSettings.viewAllTimetables) {
+                        currentSettings.activeTimetableId?.let(::setOf) ?: emptySet()
+                    } else {
+                        currentSettings.selectedTimetableIds
+                    },
+                    activeTimetableId = currentSettings.activeTimetableId,
+                    viewAllTimetables = false,
+                )
+                settingsRepository.setTimetableSelection(
+                    selectedIds = reconciled.selectedTimetableIds,
+                    viewAll = false,
+                    activeTimetableId = reconciled.activeTimetableId,
+                )
+            }
         }
     }
 
@@ -475,7 +959,11 @@ class AttendEaseViewModel(
             attendanceRepository.unarchiveTimetable(timetableId)
             val currentActive = uiState.value.activeTimetable
             if (currentActive == null || currentActive.isArchived) {
-                settingsRepository.setActiveTimetableId(timetableId)
+                settingsRepository.setTimetableSelection(
+                    selectedIds = setOf(timetableId),
+                    viewAll = false,
+                    activeTimetableId = timetableId,
+                )
             }
         }
     }
@@ -489,14 +977,17 @@ class AttendEaseViewModel(
 
     private suspend fun reconcileActiveTimetableAfterRemoval(removedOrArchivedId: String) {
         val currentSettings = settingsRepository.getCurrentSettings()
-        if (currentSettings.activeTimetableId == removedOrArchivedId ||
-            currentSettings.activeTimetableId == null
-        ) {
-            val fallback = attendanceRepository.state.value.timetables
-                .firstOrNull { !it.isArchived }
-                ?.id
-            settingsRepository.setActiveTimetableId(fallback)
-        }
+        val reconciled = reconcileTimetableSelection(
+            allTimetables = attendanceRepository.state.value.timetables,
+            selectedTimetableIds = currentSettings.selectedTimetableIds - removedOrArchivedId,
+            activeTimetableId = currentSettings.activeTimetableId.takeIf { it != removedOrArchivedId },
+            viewAllTimetables = currentSettings.viewAllTimetables,
+        )
+        settingsRepository.setTimetableSelection(
+            selectedIds = reconciled.selectedTimetableIds,
+            viewAll = reconciled.viewAllTimetables,
+            activeTimetableId = reconciled.activeTimetableId,
+        )
     }
 
     // --- Class Session CRUD & Copy ---
@@ -539,6 +1030,22 @@ class AttendEaseViewModel(
         viewModelScope.launch {
             val deleted = deleteClassSessionsSync(sessionIds, targetId)
             onResult?.invoke(deleted)
+        }
+    }
+
+    fun deleteClassSessionsAcrossTimetables(
+        sessionIdsByTimetable: Map<String, Set<String>>,
+        onResult: ((Int) -> Unit)? = null,
+    ) {
+        if (sessionIdsByTimetable.isEmpty()) return
+        viewModelScope.launch {
+            var totalDeleted = 0
+            for ((ttId, ids) in sessionIdsByTimetable) {
+                if (ids.isNotEmpty()) {
+                    totalDeleted += attendanceRepository.deleteClassSessions(ttId, ids)
+                }
+            }
+            onResult?.invoke(totalDeleted)
         }
     }
 
@@ -600,11 +1107,13 @@ class AttendEaseViewModel(
         iconKey: String = "general",
         imagePath: String? = null,
         colorValue: Long? = null,
+        excludeFromGrantAttendance: Boolean = false,
     ): Subject = attendanceRepository.addSubject(
         name = name,
         iconKey = iconKey,
         imagePath = imagePath,
         colorValue = colorValue,
+        excludeFromGrantAttendance = excludeFromGrantAttendance,
     )
 
     fun addSubject(
@@ -612,6 +1121,7 @@ class AttendEaseViewModel(
         iconKey: String = "general",
         imagePath: String? = null,
         colorValue: Long? = null,
+        excludeFromGrantAttendance: Boolean = false,
         onCreated: ((Subject) -> Unit)? = null,
     ) {
         viewModelScope.launch {
@@ -620,6 +1130,7 @@ class AttendEaseViewModel(
                 iconKey = iconKey,
                 imagePath = imagePath,
                 colorValue = colorValue,
+                excludeFromGrantAttendance = excludeFromGrantAttendance,
             )
             onCreated?.invoke(created)
         }
@@ -716,6 +1227,12 @@ class AttendEaseViewModel(
                 note = note,
                 grantAttendanceOverride = grantAttendanceOverride,
             )
+            if (status != AttendanceStatus.NOT_MARKED) {
+                onCancelDeliveredNotifications(
+                    listOf(session.id),
+                    HolidayPolicy.formatDate(date),
+                )
+            }
         }
     }
 
@@ -736,6 +1253,12 @@ class AttendEaseViewModel(
     fun updateAttendanceRecord(updated: AttendanceRecord) {
         viewModelScope.launch {
             attendanceRepository.updateRecord(updated)
+            if (updated.status != AttendanceStatus.NOT_MARKED) {
+                onCancelDeliveredNotifications(
+                    listOf(updated.classSessionId),
+                    updated.date,
+                )
+            }
         }
     }
 
@@ -757,6 +1280,32 @@ class AttendEaseViewModel(
                 date = date,
                 defaultLateWeight = settings.value.lateWeight,
             )
+            if (sessions.isNotEmpty()) {
+                onCancelDeliveredNotifications(
+                    sessions.map { it.id },
+                    HolidayPolicy.formatDate(date),
+                )
+            }
+        }
+    }
+
+    fun markDayCancelledAcrossTimetables(
+        sessionsByTimetable: Map<String, List<ClassSession>>,
+        date: LocalDate,
+    ) {
+        viewModelScope.launch {
+            attendanceRepository.markDayCancelledAcrossTimetables(
+                sessionsByTimetable = sessionsByTimetable,
+                date = date,
+                defaultLateWeight = settings.value.lateWeight,
+            )
+            val allSessionIds = sessionsByTimetable.values.flatten().map { it.id }
+            if (allSessionIds.isNotEmpty()) {
+                onCancelDeliveredNotifications(
+                    allSessionIds,
+                    HolidayPolicy.formatDate(date),
+                )
+            }
         }
     }
 
@@ -988,6 +1537,14 @@ class AttendEaseViewModel(
                             records = records,
                             settings = currentSettings,
                             holidays = holidays,
+                            additionalTimetables = app.attendanceRepository.state.value.timetables
+                                .filter { !it.isArchived },
+                        )
+                    },
+                    onCancelDeliveredNotifications = { sessionIds, dateKey ->
+                        app.cancelDeliveredNotifications(
+                            sessionIds = sessionIds,
+                            dateKey = dateKey,
                         )
                     },
                 ) as T

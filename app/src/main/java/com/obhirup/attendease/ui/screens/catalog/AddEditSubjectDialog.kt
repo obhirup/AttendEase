@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +65,7 @@ import com.obhirup.attendease.ui.components.SubjectAvatar
 import com.obhirup.attendease.ui.components.SubjectIconPicker
 import com.obhirup.attendease.ui.theme.AppColors
 import com.obhirup.attendease.ui.theme.LocalAppPalette
+import com.obhirup.attendease.ui.theme.appSwitchColors
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,7 +74,13 @@ fun AddEditSubjectDialog(
     existing: Subject? = null,
     onDismiss: () -> Unit,
     onCleanupAbandonedPhoto: (String?) -> Unit = {},
-    onSave: (name: String, iconKey: String, imagePath: String?, colorValue: Long?) -> Unit,
+    onSave: (
+        name: String,
+        iconKey: String,
+        imagePath: String?,
+        colorValue: Long?,
+        excludeFromGrantAttendance: Boolean,
+    ) -> Unit,
 ) {
     val palette = LocalAppPalette.current
     val context = LocalContext.current
@@ -84,6 +92,9 @@ fun AddEditSubjectDialog(
     }
     var selectedImagePath by remember(existing) { mutableStateOf(existing?.imagePath) }
     var selectedColorValue by remember(existing) { mutableStateOf(existing?.colorValue) }
+    var excludeFromGrantAttendance by remember(existing) {
+        mutableStateOf(existing?.excludeFromGrantAttendance ?: false)
+    }
     var nameError by remember { mutableStateOf<String?>(null) }
     var isSaved by remember { mutableStateOf(false) }
     val stagedPhotos = remember { mutableStateListOf<String>() }
@@ -118,6 +129,7 @@ fun AddEditSubjectDialog(
         iconKey = selectedIconKey,
         imagePath = selectedImagePath,
         colorValue = selectedColorValue,
+        excludeFromGrantAttendance = excludeFromGrantAttendance,
     )
 
     AppDialog(
@@ -246,6 +258,33 @@ fun AddEditSubjectDialog(
                         },
                         onRemovePhoto = { selectedImagePath = null },
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    val toggleShape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(toggleShape)
+                            .background(palette.surfaceSubtle, toggleShape)
+                            .border(width = 1.dp, color = palette.border, shape = toggleShape)
+                            .clickable { excludeFromGrantAttendance = !excludeFromGrantAttendance }
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Exclude from Attendance",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = palette.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = excludeFromGrantAttendance,
+                            onCheckedChange = { excludeFromGrantAttendance = it },
+                            colors = appSwitchColors(palette),
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -265,7 +304,13 @@ fun AddEditSubjectDialog(
                                 return@Button
                             }
                             isSaved = true
-                            onSave(trimmed, selectedIconKey, selectedImagePath, selectedColorValue)
+                            onSave(
+                                trimmed,
+                                selectedIconKey,
+                                selectedImagePath,
+                                selectedColorValue,
+                                excludeFromGrantAttendance,
+                            )
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,

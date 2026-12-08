@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 import com.obhirup.attendease.MainActivity
 import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
@@ -11,7 +12,9 @@ import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.Holiday
 import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.HolidayPolicy
+import com.obhirup.attendease.domain.TimetableBoundsEngine
 import com.obhirup.attendease.ui.state.AppTab
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -31,6 +34,7 @@ data class ScheduledReminderTrigger(
     val type: ReminderType,
     val dateKey: String,
     val sessionId: String,
+    val timetableId: String = "",
 )
 
 /**
@@ -82,6 +86,13 @@ object NotificationScheduler {
         val today = now.toLocalDate()
         val triggers = mutableListOf<ScheduledReminderTrigger>()
         val usedAlarmIds = HashSet<Int>()
+        val boundsResolution = TimetableBoundsEngine.resolve(
+            timetable = activeTimetable,
+            sessions = activeTimetable.sessions,
+            records = records,
+            holidays = holidays,
+            settings = settings,
+        )
 
         fun allocateUniqueId(key: String): Int {
             var candidate = stableAlarmId(key)
@@ -103,15 +114,10 @@ object NotificationScheduler {
             }
 
             val dateStr = HolidayPolicy.formatDate(targetDate)
-            val daySessions = activeTimetable.sessions.filter {
-                it.dayOfWeek == targetDate.dayOfWeek.value
-            }
+            val daySessions = boundsResolution.activeSessionsOn(targetDate)
 
             for (session in daySessions) {
-                val existing = records.firstOrNull {
-                    it.classSessionId == session.id && it.date == dateStr
-                }
-                if (existing?.status == AttendanceStatus.CANCELLED) {
+                if (isOccurrenceMarked(records, session.id, dateStr)) {
                     continue
                 }
 
@@ -140,40 +146,85 @@ object NotificationScheduler {
                                 type = ReminderType.CLASS_START,
                                 dateKey = dateStr,
                                 sessionId = session.id,
+                                timetableId = activeTimetable.id,
                             ),
                         )
                     }
                 }
 
                 if (settings.enableMissedClassReminder) {
-                    if (existing == null || existing.status == AttendanceStatus.NOT_MARKED) {
-                        val missedDateTime = ZonedDateTime.of(
-                            targetDate,
-                            LocalTime.of(session.endHour.coerceIn(0, 23), session.endMinute.coerceIn(0, 59)),
-                            zone,
-                        ).plusMinutes(settings.missedReminderMinutesAfter.coerceAtLeast(0).toLong())
+                    val missedDateTime = ZonedDateTime.of(
+                        targetDate,
+                        LocalTime.of(session.endHour.coerceIn(0, 23), session.endMinute.coerceIn(0, 59)),
+                        zone,
+                    ).plusMinutes(settings.missedReminderMinutesAfter.coerceAtLeast(0).toLong())
 
-                        if (missedDateTime.isAfter(now)) {
-                            triggers.add(
-                                ScheduledReminderTrigger(
-                                    alarmId = allocateUniqueId("missed|${session.id}|$dateStr"),
-                                    title = "Class Completed: Attendance Check",
-                                    body = "Did you attend ${session.subject} at ${session.startTimeFormatted}? Tap to log your status.",
-                                    triggerAtMillis = missedDateTime.toInstant().toEpochMilli(),
-                                    triggerDateTime = missedDateTime,
-                                    channelId = NotificationChannels.MISSED_CHANNEL_ID,
-                                    type = ReminderType.MISSED_MARK,
-                                    dateKey = dateStr,
-                                    sessionId = session.id,
-                                ),
-                            )
-                        }
+                    if (missedDateTime.isAfter(now)) {
+                        triggers.add(
+                            ScheduledReminderTrigger(
+                                alarmId = allocateUniqueId("missed|${session.id}|$dateStr"),
+                                title = "Class Completed: Attendance Check",
+                                body = "Did you attend ${session.subject} at ${session.startTimeFormatted}? Tap to log your status.",
+                                triggerAtMillis = missedDateTime.toInstant().toEpochMilli(),
+                                triggerDateTime = missedDateTime,
+                                channelId = NotificationChannels.MISSED_CHANNEL_ID,
+                                type = ReminderType.MISSED_MARK,
+                                dateKey = dateStr,
+                                sessionId = session.id,
+                                timetableId = activeTimetable.id,
+                            ),
+                        )
                     }
                 }
             }
         }
 
         return triggers.sortedBy { it.triggerAtMillis }
+    }
+
+    /**
+     * Computes all upcoming triggers over the next [horizonDays] across multiple active [timetables].
+     */
+    fun computeScheduledTriggersForTimetables(
+        timetables: List<Timetable>,
+        records: List<AttendanceRecord>,
+        settings: AppSettings,
+        holidays: List<Holiday>,
+        horizonDays: Int = DEFAULT_HORIZON_DAYS,
+        now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
+    ): List<ScheduledReminderTrigger> {
+        val activeList = timetables.filter { !it.isArchived }.distinctBy { it.id }
+        if (activeList.isEmpty()) return emptyList()
+        if (activeList.size == 1) {
+            return computeScheduledTriggers(
+                activeTimetable = activeList.single(),
+                records = records,
+                settings = settings,
+                holidays = holidays,
+                horizonDays = horizonDays,
+                now = now,
+            )
+        }
+        val combined = mutableListOf<ScheduledReminderTrigger>()
+        val usedAlarmIds = HashSet<Int>()
+        for (tt in activeList) {
+            val ttTriggers = computeScheduledTriggers(
+                activeTimetable = tt,
+                records = records,
+                settings = settings,
+                holidays = holidays,
+                horizonDays = horizonDays,
+                now = now,
+            )
+            for (trigger in ttTriggers) {
+                var candidate = trigger.alarmId
+                while (!usedAlarmIds.add(candidate)) {
+                    candidate = if (candidate == Int.MAX_VALUE) 1 else candidate + 1
+                }
+                combined.add(if (candidate == trigger.alarmId) trigger else trigger.copy(alarmId = candidate))
+            }
+        }
+        return combined.sortedBy { it.triggerAtMillis }
     }
 
     /**
@@ -186,6 +237,7 @@ object NotificationScheduler {
         settings: AppSettings,
         holidays: List<Holiday>,
         horizonDays: Int = DEFAULT_HORIZON_DAYS,
+        additionalTimetables: List<Timetable> = emptyList(),
     ) {
         val appContext = context.applicationContext
         NotificationChannels.ensureCreated(appContext)
@@ -194,14 +246,29 @@ object NotificationScheduler {
         synchronized(lock) {
             cancelAllLocked(appContext, alarmManager)
 
-            val triggers = computeScheduledTriggers(
-                activeTimetable = activeTimetable,
-                records = records,
-                settings = settings,
-                holidays = holidays,
-                horizonDays = horizonDays,
-                now = ZonedDateTime.now(ZoneId.systemDefault()),
-            )
+            val now = ZonedDateTime.now(ZoneId.systemDefault())
+            val triggers = if (additionalTimetables.isNotEmpty()) {
+                val combinedTimetables = (listOfNotNull(activeTimetable) + additionalTimetables)
+                    .filter { !it.isArchived }
+                    .distinctBy { it.id }
+                computeScheduledTriggersForTimetables(
+                    timetables = combinedTimetables,
+                    records = records,
+                    settings = settings,
+                    holidays = holidays,
+                    horizonDays = horizonDays,
+                    now = now,
+                )
+            } else {
+                computeScheduledTriggers(
+                    activeTimetable = activeTimetable,
+                    records = records,
+                    settings = settings,
+                    holidays = holidays,
+                    horizonDays = horizonDays,
+                    now = now,
+                )
+            }
             if (triggers.isEmpty()) return
 
             val exactAllowed = NotificationChannels.canScheduleExactAlarms(appContext)
@@ -216,6 +283,7 @@ object NotificationScheduler {
                     channelId = trigger.channelId,
                     sessionId = trigger.sessionId,
                     dateKey = trigger.dateKey,
+                    timetableId = trigger.timetableId,
                     flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ) ?: continue
 
@@ -307,6 +375,7 @@ object NotificationScheduler {
         channelId: String,
         sessionId: String? = null,
         dateKey: String? = null,
+        timetableId: String? = null,
         flags: Int,
     ): PendingIntent? {
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
@@ -317,8 +386,88 @@ object NotificationScheduler {
             if (body != null) putExtra(EXTRA_BODY, body)
             if (sessionId != null) putExtra(EXTRA_SESSION_ID, sessionId)
             if (dateKey != null) putExtra(EXTRA_DATE_KEY, dateKey)
+            if (!timetableId.isNullOrBlank()) putExtra(EXTRA_TIMETABLE_ID, timetableId)
         }
         return PendingIntent.getBroadcast(context, alarmId, intent, flags)
+    }
+
+    /**
+     * Cancels any already-delivered notifications for [sessionIds] on [dateKey].
+     */
+    fun cancelDeliveredNotificationsForOccurrence(
+        context: Context,
+        sessionIds: Collection<String>,
+        dateKey: String,
+    ) {
+        if (sessionIds.isEmpty() || dateKey.isBlank()) return
+        val appContext = context.applicationContext
+        val notificationManager = NotificationManagerCompat.from(appContext)
+        for (sessionId in sessionIds) {
+            if (sessionId.isBlank()) continue
+            notificationManager.cancel(stableAlarmId("start|$sessionId|$dateKey"))
+            notificationManager.cancel(stableAlarmId("missed|$sessionId|$dateKey"))
+        }
+    }
+
+    /**
+     * Returns true when persisted attendance already records a marked status
+     * (anything other than [AttendanceStatus.NOT_MARKED]) for ([sessionId], [dateKey]).
+     */
+    fun isOccurrenceMarked(
+        records: List<AttendanceRecord>,
+        sessionId: String?,
+        dateKey: String?,
+    ): Boolean {
+        if (sessionId.isNullOrBlank() || dateKey.isNullOrBlank()) return false
+        return records.any {
+            it.classSessionId == sessionId &&
+                it.date == dateKey &&
+                it.status != AttendanceStatus.NOT_MARKED
+        }
+    }
+
+    /**
+     * Receiver-side guard that re-checks persisted timetable, holiday, and attendance state
+     * before posting a reminder notification.
+     */
+    fun shouldSuppressReminder(
+        settings: AppSettings,
+        timetables: List<Timetable>,
+        records: List<AttendanceRecord>,
+        holidays: List<Holiday>,
+        sessionId: String?,
+        dateKey: String?,
+        timetableId: String? = null,
+    ): Boolean {
+        if (sessionId.isNullOrBlank() || dateKey.isNullOrBlank()) return false
+        val targetDate = runCatching { LocalDate.parse(dateKey) }.getOrNull()
+        if (!timetableId.isNullOrBlank()) {
+            val targetTimetable = timetables.firstOrNull { it.id == timetableId && !it.isArchived }
+                ?: return true
+            if (targetTimetable.sessions.none { it.id == sessionId }) {
+                return true
+            }
+            if (targetDate != null) {
+                val activeOnDate = TimetableBoundsEngine.activeSessionsOn(
+                    date = targetDate,
+                    timetable = targetTimetable,
+                    sessions = targetTimetable.sessions,
+                    records = records,
+                    holidays = holidays,
+                    settings = settings,
+                )
+                if (activeOnDate.none { it.id == sessionId }) {
+                    return true
+                }
+            }
+        }
+        if (targetDate != null &&
+            settings.pauseRemindersOnHolidays &&
+            HolidayPolicy.isHoliday(targetDate, settings, holidays)
+        ) {
+            return true
+        }
+        return isOccurrenceMarked(records, sessionId, dateKey)
     }
 
     /**
@@ -372,6 +521,7 @@ object NotificationScheduler {
     const val EXTRA_CHANNEL_ID = "extra_channel_id"
     const val EXTRA_SESSION_ID = "extra_session_id"
     const val EXTRA_DATE_KEY = "extra_date_key"
+    const val EXTRA_TIMETABLE_ID = "extra_timetable_id"
     const val EXTRA_OPEN_TAB = "extra_open_tab"
     const val TAB_DAILY = "daily"
 }

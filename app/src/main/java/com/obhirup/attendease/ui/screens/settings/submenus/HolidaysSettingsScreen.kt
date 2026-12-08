@@ -10,15 +10,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +71,7 @@ import com.obhirup.attendease.domain.WeekdayLabels
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AppDatePickerDialog
 import com.obhirup.attendease.ui.components.AppDialog
+import com.obhirup.attendease.ui.components.AppDropdownMenu
 import com.obhirup.attendease.ui.components.GradientAppBar
 import com.obhirup.attendease.ui.components.rememberCollapsingHeaderBehavior
 import com.obhirup.attendease.ui.state.AttendEaseUiState
@@ -80,7 +84,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HolidaysSettingsScreen(
     uiState: AttendEaseUiState,
@@ -92,12 +95,15 @@ fun HolidaysSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
+    val density = LocalDensity.current
     val settings = uiState.settings
     val sortedHolidays = remember(uiState.store.holidays) {
         uiState.store.holidays.sortedBy { it.date }
     }
     var showAddHolidayDialog by remember { mutableStateOf(false) }
     var holidaysExpanded by rememberSaveable { mutableStateOf(false) }
+    var weeklyOffMenuExpanded by remember { mutableStateOf(false) }
+    var weeklyOffAnchorWidth by remember { mutableStateOf(0.dp) }
     val scrollState = rememberScrollState()
     val collapseBehavior = rememberCollapsingHeaderBehavior(
         canScrollVertically = { scrollState.maxValue > 0 },
@@ -135,29 +141,131 @@ fun HolidaysSettingsScreen(
                     color = palette.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                val selectedDaysSorted = remember(settings.weeklyHolidays) {
+                    (1..7).filter { it in settings.weeklyHolidays }
+                }
+                val weeklyOffSummary = remember(selectedDaysSorted) {
+                    when {
+                        selectedDaysSorted.isEmpty() -> "None"
+                        selectedDaysSorted.size <= 2 -> selectedDaysSorted.joinToString(", ") {
+                            WeekdayLabels.fullNameFor(it)
+                        }
+                        else -> selectedDaysSorted.joinToString(", ") {
+                            WeekdayLabels.fullNameFor(it).take(3)
+                        }
+                    }
+                }
+                val triggerShape = RoundedCornerShape(12.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { size ->
+                            weeklyOffAnchorWidth = with(density) { size.width.toDp() }
+                        },
                 ) {
-                    WeekdayLabels.ShortDayEntries.forEach { (dayInt, dayName) ->
-                        val isHoliday = dayInt in settings.weeklyHolidays
-                        Surface(
-                            onClick = { onToggleWeeklyHoliday(dayInt) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isHoliday) palette.accent.copy(alpha = 0.2f) else palette.surface,
-                            border = BorderStroke(1.dp, if (isHoliday) palette.accent else palette.border),
-                            shadowElevation = 0.dp,
-                            tonalElevation = 0.dp,
-                        ) {
-                            Text(
-                                text = dayName,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isHoliday) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (isHoliday) palette.accent else palette.textPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(triggerShape)
+                            .background(palette.surfaceSubtle, triggerShape)
+                            .border(1.dp, palette.border, triggerShape)
+                            .clickable { weeklyOffMenuExpanded = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = weeklyOffSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (selectedDaysSorted.isNotEmpty()) palette.textPrimary else palette.textMuted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Select weekly off days",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    AppDropdownMenu(
+                        expanded = weeklyOffMenuExpanded,
+                        onDismissRequest = { weeklyOffMenuExpanded = false },
+                        anchorWidth = weeklyOffAnchorWidth.takeIf { it > 0.dp },
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(4.dp)) {
+                            (1..7).forEach { dayInt ->
+                                val isOff = dayInt in settings.weeklyHolidays
+                                val dayFullName = WeekdayLabels.fullNameFor(dayInt)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onToggleWeeklyHoliday(dayInt) }
+                                        .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = dayFullName,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isOff) FontWeight.SemiBold else FontWeight.Medium,
+                                        ),
+                                        color = if (isOff) palette.accent else palette.textPrimary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    val checkShape = RoundedCornerShape(6.dp)
+                                    val checkBg = when {
+                                        palette.monochromeMode && isOff -> palette.textPrimary
+                                        palette.monochromeMode -> palette.surfaceSubtle
+                                        isOff -> palette.accent
+                                        else -> palette.surfaceSubtle
+                                    }
+                                    val checkBorder = when {
+                                        palette.monochromeMode && isOff -> palette.textPrimary
+                                        palette.monochromeMode -> palette.border
+                                        isOff -> palette.accent
+                                        else -> palette.border
+                                    }
+                                    Box(
+                                        modifier = Modifier.size(32.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(checkShape)
+                                                .background(checkBg, checkShape)
+                                                .border(
+                                                    width = if (isOff) 1.dp else 1.5.dp,
+                                                    color = checkBorder,
+                                                    shape = checkShape,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (isOff) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = if (palette.monochromeMode) palette.surface else palette.onAccent,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

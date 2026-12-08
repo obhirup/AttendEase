@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +64,6 @@ import com.obhirup.attendease.ui.theme.LocalAppPalette
 import com.obhirup.attendease.ui.theme.appSwitchColors
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LogEditDialog(
     session: ClassSession,
@@ -75,6 +71,7 @@ fun LogEditDialog(
     defaultLateWeight: Double,
     usePointsSystem: Boolean,
     inheritedCancelledGrant: Boolean = false,
+    isSubjectGrantExcluded: Boolean = false,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
     onSave: (
@@ -125,9 +122,14 @@ fun LogEditDialog(
                             color = palette.textPrimary,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        val roomLabel = session.room.ifBlank { "No room" }
+                        val trimmedRoom = session.room.trim()
+                        val headerMetadata = if (trimmedRoom.isNotEmpty()) {
+                            "${session.timeFormatted} • $trimmedRoom"
+                        } else {
+                            session.timeFormatted
+                        }
                         Text(
-                            text = "${session.timeFormatted} • $roomLabel",
+                            text = headerMetadata,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                             color = palette.textSecondary,
                         )
@@ -146,8 +148,6 @@ fun LogEditDialog(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(thickness = 1.dp, color = palette.border)
-                Spacer(modifier = Modifier.height(14.dp))
 
                 Column(
                     modifier = Modifier
@@ -164,20 +164,58 @@ fun LogEditDialog(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        StatusOptionPill(
-                            label = "Present",
-                            icon = Icons.Outlined.CheckCircle,
-                            color = palette.present,
-                            isSelected = status == AttendanceStatus.PRESENT,
-                            onClick = {
-                                status = AttendanceStatus.PRESENT
-                                grantAttendanceOverride = null
-                            },
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StatusOptionPill(
+                                label = "Present",
+                                icon = Icons.Outlined.CheckCircle,
+                                color = palette.present,
+                                isSelected = status == AttendanceStatus.PRESENT,
+                                onClick = {
+                                    status = AttendanceStatus.PRESENT
+                                    grantAttendanceOverride = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatusOptionPill(
+                                label = "Absent",
+                                icon = Icons.Outlined.HighlightOff,
+                                color = palette.absent,
+                                isSelected = status == AttendanceStatus.ABSENT,
+                                onClick = {
+                                    status = AttendanceStatus.ABSENT
+                                    grantAttendanceOverride = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StatusOptionPill(
+                                label = "Cancelled",
+                                icon = Icons.Outlined.EventBusy,
+                                color = palette.textSecondary,
+                                isSelected = status == AttendanceStatus.CANCELLED,
+                                onClick = { status = AttendanceStatus.CANCELLED },
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatusOptionPill(
+                                label = "Unmarked",
+                                icon = Icons.Rounded.RadioButtonUnchecked,
+                                color = palette.textMuted,
+                                isSelected = status == AttendanceStatus.NOT_MARKED,
+                                onClick = {
+                                    status = AttendanceStatus.NOT_MARKED
+                                    grantAttendanceOverride = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         if (usePointsSystem) {
                             val weightStr = String.format(Locale.US, "%.1fx", lateWeight)
                             StatusOptionPill(
@@ -189,39 +227,17 @@ fun LogEditDialog(
                                     status = AttendanceStatus.LATE
                                     grantAttendanceOverride = null
                                 },
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        StatusOptionPill(
-                            label = "Absent",
-                            icon = Icons.Outlined.HighlightOff,
-                            color = palette.absent,
-                            isSelected = status == AttendanceStatus.ABSENT,
-                            onClick = {
-                                status = AttendanceStatus.ABSENT
-                                grantAttendanceOverride = null
-                            },
-                        )
-                        StatusOptionPill(
-                            label = "Cancelled",
-                            icon = Icons.Outlined.EventBusy,
-                            color = palette.textSecondary,
-                            isSelected = status == AttendanceStatus.CANCELLED,
-                            onClick = { status = AttendanceStatus.CANCELLED },
-                        )
-                        StatusOptionPill(
-                            label = "Unmarked",
-                            icon = Icons.Rounded.RadioButtonUnchecked,
-                            color = palette.textMuted,
-                            isSelected = status == AttendanceStatus.NOT_MARKED,
-                            onClick = {
-                                status = AttendanceStatus.NOT_MARKED
-                                grantAttendanceOverride = null
-                            },
-                        )
                     }
 
                     if (status == AttendanceStatus.CANCELLED) {
-                        val effectiveCancelledGrant = grantAttendanceOverride ?: inheritedCancelledGrant
+                        val effectiveCancelledGrant = if (isSubjectGrantExcluded) {
+                            false
+                        } else {
+                            grantAttendanceOverride ?: inheritedCancelledGrant
+                        }
                         val toggleShape = RoundedCornerShape(12.dp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
@@ -237,7 +253,9 @@ fun LogEditDialog(
                                     color = if (effectiveCancelledGrant) palette.present.copy(alpha = 0.40f) else palette.border,
                                     shape = toggleShape,
                                 )
-                                .clickable { grantAttendanceOverride = !effectiveCancelledGrant }
+                                .clickable(enabled = !isSubjectGrantExcluded) {
+                                    grantAttendanceOverride = !effectiveCancelledGrant
+                                }
                                 .padding(horizontal = 12.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -250,12 +268,21 @@ fun LogEditDialog(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
-                                color = if (effectiveCancelledGrant) palette.present else palette.textPrimary,
+                                color = when {
+                                    isSubjectGrantExcluded -> palette.textMuted
+                                    effectiveCancelledGrant -> palette.present
+                                    else -> palette.textPrimary
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             Switch(
                                 checked = effectiveCancelledGrant,
-                                onCheckedChange = { checked -> grantAttendanceOverride = checked },
+                                onCheckedChange = { checked ->
+                                    if (!isSubjectGrantExcluded) {
+                                        grantAttendanceOverride = checked
+                                    }
+                                },
+                                enabled = !isSubjectGrantExcluded,
                                 colors = appSwitchColors(palette),
                             )
                         }
@@ -344,7 +371,7 @@ fun LogEditDialog(
 
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
-                        text = "Quick Notes / Tag",
+                        text = "Note",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -358,11 +385,7 @@ fun LogEditDialog(
                         maxLines = 2,
                         placeholder = {
                             Text(
-                                text = if (status == AttendanceStatus.ABSENT) {
-                                    "e.g., Asked Sarah for notes..."
-                                } else {
-                                    "e.g., Prof mentioned a pop quiz next week..."
-                                },
+                                text = "Add a note...",
                                 fontSize = 12.sp,
                                 color = palette.textMuted,
                             )
@@ -381,10 +404,9 @@ fun LogEditDialog(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onDelete != null && record.isLogged) {
                         TextButton(
@@ -408,6 +430,8 @@ fun LogEditDialog(
                         }
                     }
 
+                    Spacer(modifier = Modifier.weight(1f))
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -427,7 +451,11 @@ fun LogEditDialog(
                                     points,
                                     lateWeight,
                                     note.trim(),
-                                    if (status == AttendanceStatus.CANCELLED) grantAttendanceOverride else null,
+                                    if (status == AttendanceStatus.CANCELLED && !isSubjectGrantExcluded) {
+                                        grantAttendanceOverride
+                                    } else {
+                                        null
+                                    },
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
@@ -435,10 +463,10 @@ fun LogEditDialog(
                                 containerColor = palette.accent,
                                 contentColor = palette.onAccent,
                             ),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                         ) {
                             Text(
-                                text = "Save Record",
+                                text = "Save",
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
@@ -457,11 +485,13 @@ private fun StatusOptionPill(
     color: Color,
     isSelected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
     val shape = RoundedCornerShape(12.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .height(42.dp)
             .clip(shape)
             .background(
                 color = if (isSelected) color.copy(alpha = 0.18f) else palette.surfaceSubtle,
@@ -473,7 +503,8 @@ private fun StatusOptionPill(
                 shape = shape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -485,8 +516,11 @@ private fun StatusOptionPill(
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 12.sp,
+                fontSize = 12.5.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             ),
             color = if (isSelected) color else palette.textPrimary,

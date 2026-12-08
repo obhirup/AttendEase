@@ -91,6 +91,8 @@ object AppColors {
     // Accents
     val IrisPastel = Color(0xFF8764B8)
     val SkyBlue = Color(0xFF38BDF8)
+    val Teal = Color(0xFF14B8A6)
+    val Indigo = Color(0xFF818CF8)
     val PastelRed = Color(0xFFF87171)
     val BabyPink = Color(0xFFF9A8D4)
     val Emerald = Color(0xFF10B981)
@@ -99,6 +101,8 @@ object AppColors {
     // Calmed AMOLED Accents (~15-25% reduced luminance & saturation on #000000)
     val AmoledIrisPastel = Color(0xFF72569A)
     val AmoledSkyBlue = Color(0xFF368EB8)
+    val AmoledTeal = Color(0xFF1A9689)
+    val AmoledIndigo = Color(0xFF6B74D6)
     val AmoledPastelRed = Color(0xFFC25C5C)
     val AmoledBabyPink = Color(0xFFC282A4)
     val AmoledEmerald = Color(0xFF18916A)
@@ -130,6 +134,24 @@ object AppColors {
     val AlertRedBg = Color(0xFFFEE2E2)
     val AlertRedBgDark = Color(0xFF450A0A)
 
+    // Heatmap Holiday (darkened/dimmed muted square) & Cancelled-only (solid black + subtle border)
+    val LightHeatmapHoliday = Color(0xFFCCC6BA)
+    val LightHeatmapHolidayBorder = Color(0xFFABA496)
+    val DarkHeatmapHoliday = Color(0xFF45413B)
+    val DarkHeatmapHolidayBorder = Color(0xFF5E5A53)
+    val AmoledHeatmapHoliday = Color(0xFF2A2A2E)
+    val AmoledHeatmapHolidayBorder = Color(0xFF44444A)
+    val LightFocusHeatmapHoliday = Color(0xFFC8C8C8)
+    val LightFocusHeatmapHolidayBorder = Color(0xFFA3A3A3)
+    val DarkFocusHeatmapHoliday = Color(0xFF3F3F3F)
+    val DarkFocusHeatmapHolidayBorder = Color(0xFF5C5C5C)
+    val AmoledFocusHeatmapHoliday = Color(0xFF2A2A2A)
+    val AmoledFocusHeatmapHolidayBorder = Color(0xFF444444)
+
+    val LightHeatmapCancelledBorder = Color(0xFF3A3A3A)
+    val DarkHeatmapCancelledBorder = Color(0xFF525252)
+    val AmoledHeatmapCancelledBorder = Color(0xFF4A4A52)
+
     // Session & Subject Palette
     const val DefaultSessionColorArgb: Long = 0xFF818CF8L
     val FemaleTeacherBadge = Color(0xFFF9A8D4)
@@ -155,6 +177,26 @@ object AppColors {
         0xFF10B981L, // Emerald
         0xFFF59E0BL, // Amber
         0xFF8B5CF6L, // Violet
+    )
+
+    val TimetableIndicatorPalette: List<Color> = listOf(
+        IrisPastel,
+        SkyBlue,
+        Emerald,
+        Amber,
+        PastelRed,
+        BabyPink,
+        Holiday,
+    )
+
+    val AmoledTimetableIndicatorPalette: List<Color> = listOf(
+        AmoledIrisPastel,
+        AmoledSkyBlue,
+        AmoledEmerald,
+        AmoledAmber,
+        AmoledPastelRed,
+        AmoledBabyPink,
+        AmoledHoliday,
     )
 }
 

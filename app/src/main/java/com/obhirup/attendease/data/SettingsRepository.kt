@@ -161,6 +161,40 @@ class SettingsRepository(
     suspend fun setActiveTimetableId(id: String?) =
         updateSettings { it.copy(activeTimetableId = id) }
 
+    suspend fun setSelectedTimetableIds(ids: Set<String>) {
+        val cleaned = ids.filter { it.isNotBlank() }.toSet()
+        updateSettings { current ->
+            val nextActive = when {
+                cleaned.isEmpty() -> current.activeTimetableId
+                current.activeTimetableId != null && current.activeTimetableId in cleaned ->
+                    current.activeTimetableId
+                else -> cleaned.first()
+            }
+            current.copy(
+                selectedTimetableIds = cleaned,
+                activeTimetableId = nextActive,
+            )
+        }
+    }
+
+    suspend fun setViewAllTimetables(viewAll: Boolean) =
+        updateSettings { it.copy(viewAllTimetables = viewAll) }
+
+    suspend fun setTimetableSelection(
+        selectedIds: Set<String>,
+        viewAll: Boolean,
+        activeTimetableId: String?,
+    ) {
+        val cleaned = selectedIds.filter { it.isNotBlank() }.toSet()
+        updateSettings {
+            it.copy(
+                selectedTimetableIds = cleaned,
+                viewAllTimetables = viewAll,
+                activeTimetableId = activeTimetableId,
+            )
+        }
+    }
+
     suspend fun setDefaultClassDurationMinutes(minutes: Int) =
         updateSettings { it.copy(defaultClassDurationMinutes = clampClassDurationMinutes(minutes)) }
 
@@ -253,6 +287,11 @@ class SettingsRepository(
             disableTranslucency = disableTranslucency,
             monochromeMode = monochromeMode,
             activeTimetableId = prefs[KEY_ACTIVE_TIMETABLE_ID],
+            selectedTimetableIds = prefs[KEY_SELECTED_TIMETABLE_IDS]
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                ?: defaults.selectedTimetableIds,
+            viewAllTimetables = prefs[KEY_VIEW_ALL_TIMETABLES] ?: defaults.viewAllTimetables,
             defaultClassDurationMinutes = clampClassDurationMinutes(
                 prefs[KEY_DEFAULT_CLASS_DURATION_MINUTES] ?: defaults.defaultClassDurationMinutes,
             ),
@@ -300,6 +339,8 @@ class SettingsRepository(
         } else {
             prefs.remove(KEY_ACTIVE_TIMETABLE_ID)
         }
+        prefs[KEY_SELECTED_TIMETABLE_IDS] = settings.selectedTimetableIds
+        prefs[KEY_VIEW_ALL_TIMETABLES] = settings.viewAllTimetables
         prefs[KEY_DEFAULT_CLASS_DURATION_MINUTES] = clampClassDurationMinutes(
             settings.defaultClassDurationMinutes,
         )
@@ -333,6 +374,8 @@ class SettingsRepository(
         private val KEY_FOCUS_MODE = booleanPreferencesKey("focus_mode")
         private val KEY_PERFORMANCE_MODE = booleanPreferencesKey("performance_mode")
         private val KEY_ACTIVE_TIMETABLE_ID = stringPreferencesKey("active_timetable_id")
+        private val KEY_SELECTED_TIMETABLE_IDS = stringSetPreferencesKey("selected_timetable_ids")
+        private val KEY_VIEW_ALL_TIMETABLES = booleanPreferencesKey("view_all_timetables")
         private val KEY_DEFAULT_CLASS_DURATION_MINUTES = intPreferencesKey("default_class_duration_minutes")
         private val KEY_NOTIF_PERM_REQUESTED = booleanPreferencesKey("notification_permission_requested")
 

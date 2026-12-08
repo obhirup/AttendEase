@@ -61,6 +61,7 @@ class NotificationsAndSettingsTest {
         scope: CoroutineScope,
         onAppIconChanged: (AccentColor) -> Unit = {},
         onSyncReminders: (Timetable?, List<AttendanceRecord>, AppSettings, List<Holiday>) -> Unit = { _, _, _, _ -> },
+        onCancelDeliveredNotifications: (Collection<String>, String) -> Unit = { _, _ -> },
     ): AttendEaseViewModel {
         val dataStore = PreferenceDataStoreFactory.create(
             scope = scope,
@@ -74,6 +75,7 @@ class NotificationsAndSettingsTest {
             ),
             onAppIconChanged = onAppIconChanged,
             onSyncReminders = onSyncReminders,
+            onCancelDeliveredNotifications = onCancelDeliveredNotifications,
             reminderSyncDebounceMs = 0L,
         )
         vm.uiState.first { it.isStoreLoaded }
@@ -160,15 +162,10 @@ class NotificationsAndSettingsTest {
             now = now,
         )
 
-        // Monday today: mon_early past -> 0; mon_later start at 13:45 (1 trigger), missed skipped (already marked PRESENT)
+        // Monday today: mon_early past -> 0; mon_later already marked PRESENT -> both start & missed skipped!
         // Tuesday 2026-03-03: custom holiday + pauseRemindersOnHolidays=true -> skipped!
         // Sunday 2026-03-08: weekly holiday -> skipped!
-        assertEquals(1, triggers.size)
-        val onlyTrigger = triggers.single()
-        assertEquals("mon_later", onlyTrigger.sessionId)
-        assertEquals(ReminderType.CLASS_START, onlyTrigger.type)
-        assertEquals(NotificationChannels.CLASS_CHANNEL_ID, onlyTrigger.channelId)
-        assertTrue(onlyTrigger.body.contains("assigned hall starts in 15 minutes"))
+        assertTrue(triggers.isEmpty())
 
         // With pauseRemindersOnHolidays = false, Tuesday custom holiday + Sunday weekly holiday are included!
         val unpausedTriggers = NotificationScheduler.computeScheduledTriggers(
@@ -179,8 +176,8 @@ class NotificationsAndSettingsTest {
             horizonDays = 7,
             now = now,
         )
-        // mon_later start (1) + tue start & missed (2) + sun start & missed (2) = 5 triggers
-        assertEquals(5, unpausedTriggers.size)
+        // tue start & missed (2) + sun start & missed (2) = 4 triggers (mon_later skipped as PRESENT)
+        assertEquals(4, unpausedTriggers.size)
         assertTrue(unpausedTriggers.any { it.dateKey == "2026-03-03" && it.type == ReminderType.CLASS_START })
         assertTrue(unpausedTriggers.any { it.dateKey == "2026-03-03" && it.type == ReminderType.MISSED_MARK })
         assertTrue(unpausedTriggers.any { it.dateKey == "2026-03-08" && it.type == ReminderType.CLASS_START })
@@ -490,5 +487,231 @@ class NotificationsAndSettingsTest {
             vm.unmarkDayCancelled(daySessions, day)
             advanceUntilIdle()
             assertEquals(0, syncRecordCounts.last())
+        }
+
+    @Test
+    fun `reminder eligibility skips present absent cancelled full-day marked and restores on clear`() =
+        runTest(testDispatcher) {
+            val zone = ZoneId.of("UTC")
+            val now = ZonedDateTime.of(LocalDate.of(2026, 3, 2), LocalTime.of(8, 0), zone)
+            val s1 = ClassSession(
+                id = "s1",
+                subject = "Math",
+                dayOfWeek = 1,
+                startHour = 10,
+                startMinute = 0,
+                endHour = 11,
+                endMinute = 0,
+            )
+            val s2 = ClassSession(
+                id = "s2",
+                subject = "Physics",
+                dayOfWeek = 1,
+                startHour = 12,
+                startMinute = 0,
+                endHour = 13,
+                endMinute = 0,
+            )
+            val s3 = ClassSession(
+                id = "s3",
+                subject = "Chemistry",
+                dayOfWeek = 1,
+                startHour = 14,
+                startMinute = 0,
+                endHour = 15,
+                endMinute = 0,
+            )
+            val s4 = ClassSession(
+                id = "s4",
+                subject = "Biology",
+                dayOfWeek = 1,
+                startHour = 16,
+                startMinute = 0,
+                endHour = 17,
+                endMinute = 0,
+            )
+            val tt = Timetable(id = "tt_elig", name = "Sem 6", sessions = listOf(s1, s2, s3, s4))
+            val settings = AppSettings(
+                enableClassReminder = true,
+                classReminderLeadMinutes = 15,
+                enableMissedClassReminder = true,
+                missedReminderMinutesAfter = 10,
+                pauseRemindersOnHolidays = true,
+            )
+            val dateKey = "2026-03-02"
+
+            // Unmarked: all 4 sessions get CLASS_START + MISSED_MARK (8 triggers)
+            val unmarkedTriggers = NotificationScheduler.computeScheduledTriggers(
+                activeTimetable = tt,
+                records = emptyList(),
+                settings = settings,
+                holidays = emptyList(),
+                horizonDays = 1,
+                now = now,
+            )
+            assertEquals(8, unmarkedTriggers.size)
+
+            // Explicitly NOT_MARKED record still remains eligible
+            val notMarkedRecord = AttendanceRecord(
+                id = "rec_nm",
+                timetableId = tt.id,
+                classSessionId = s1.id,
+                date = dateKey,
+                subject = s1.subject,
+                status = AttendanceStatus.NOT_MARKED,
+            )
+            assertEquals(
+                8,
+                NotificationScheduler.computeScheduledTriggers(
+                    activeTimetable = tt,
+                    records = listOf(notMarkedRecord),
+                    settings = settings,
+                    holidays = emptyList(),
+                    horizonDays = 1,
+                    now = now,
+                ).size,
+            )
+
+            // PRESENT, ABSENT, CANCELLED all suppress both CLASS_START and MISSED_MARK; s4 stays eligible
+            val markedRecords = listOf(
+                AttendanceRecord(
+                    id = "r1",
+                    timetableId = tt.id,
+                    classSessionId = s1.id,
+                    date = dateKey,
+                    subject = s1.subject,
+                    status = AttendanceStatus.PRESENT,
+                ),
+                AttendanceRecord(
+                    id = "r2",
+                    timetableId = tt.id,
+                    classSessionId = s2.id,
+                    date = dateKey,
+                    subject = s2.subject,
+                    status = AttendanceStatus.ABSENT,
+                ),
+                AttendanceRecord(
+                    id = "r3",
+                    timetableId = tt.id,
+                    classSessionId = s3.id,
+                    date = dateKey,
+                    subject = s3.subject,
+                    status = AttendanceStatus.CANCELLED,
+                ),
+            )
+            val partialTriggers = NotificationScheduler.computeScheduledTriggers(
+                activeTimetable = tt,
+                records = markedRecords,
+                settings = settings,
+                holidays = emptyList(),
+                horizonDays = 1,
+                now = now,
+            )
+            assertEquals(2, partialTriggers.size)
+            assertTrue(partialTriggers.all { it.sessionId == s4.id })
+
+            // Receiver guard checks: PRESENT / ABSENT / CANCELLED / holiday suppress; unmarked allows
+            assertTrue(
+                NotificationScheduler.shouldSuppressReminder(
+                    settings = settings,
+                    timetables = listOf(tt),
+                    records = markedRecords,
+                    holidays = emptyList(),
+                    sessionId = s1.id,
+                    dateKey = dateKey,
+                    timetableId = tt.id,
+                ),
+            )
+            assertTrue(
+                NotificationScheduler.shouldSuppressReminder(
+                    settings = settings,
+                    timetables = listOf(tt),
+                    records = markedRecords,
+                    holidays = emptyList(),
+                    sessionId = s2.id,
+                    dateKey = dateKey,
+                    timetableId = tt.id,
+                ),
+            )
+            assertTrue(
+                NotificationScheduler.shouldSuppressReminder(
+                    settings = settings,
+                    timetables = listOf(tt),
+                    records = markedRecords,
+                    holidays = emptyList(),
+                    sessionId = s3.id,
+                    dateKey = dateKey,
+                    timetableId = tt.id,
+                ),
+            )
+            assertFalse(
+                NotificationScheduler.shouldSuppressReminder(
+                    settings = settings,
+                    timetables = listOf(tt),
+                    records = markedRecords,
+                    holidays = emptyList(),
+                    sessionId = s4.id,
+                    dateKey = dateKey,
+                    timetableId = tt.id,
+                ),
+            )
+            assertTrue(
+                NotificationScheduler.shouldSuppressReminder(
+                    settings = settings,
+                    timetables = listOf(tt),
+                    records = emptyList(),
+                    holidays = listOf(Holiday(id = "h_day", date = dateKey, title = "Holiday", isCustom = true)),
+                    sessionId = s4.id,
+                    dateKey = dateKey,
+                    timetableId = tt.id,
+                ),
+            )
+
+            // Live ViewModel: marking PRESENT/ABSENT/CANCELLED cancels delivered notifications and reschedules;
+            // deleting/clearing restores eligibility and reschedules.
+            val cancelledNotifications = mutableListOf<Pair<List<String>, String>>()
+            val syncedRecordSnapshots = mutableListOf<List<AttendanceRecord>>()
+            val vm = createViewModel(
+                scope = backgroundScope,
+                onSyncReminders = { _, recs, _, _ -> syncedRecordSnapshots.add(recs) },
+                onCancelDeliveredNotifications = { ids, dKey ->
+                    cancelledNotifications.add(ids.toList() to dKey)
+                },
+            )
+            vm.createTimetable("Sem 6")
+            vm.addClassSession(s1)
+            vm.addClassSession(s2)
+            advanceUntilIdle()
+
+            val day = LocalDate.of(2026, 3, 2)
+            val ttId = vm.uiState.value.activeTimetable!!.id
+
+            // Mark s1 PRESENT -> notification cancelled & sync triggered
+            vm.setAttendance(ttId, s1, day, AttendanceStatus.PRESENT)
+            advanceUntilIdle()
+            assertEquals(listOf(s1.id) to dateKey, cancelledNotifications.last())
+            assertTrue(NotificationScheduler.isOccurrenceMarked(syncedRecordSnapshots.last(), s1.id, dateKey))
+
+            // Clear s1 record -> s1 becomes unmarked again & sync triggered
+            val s1RecordId = vm.uiState.value.store.records.first { it.classSessionId == s1.id && it.date == dateKey }.id
+            vm.deleteAttendanceRecord(s1RecordId)
+            advanceUntilIdle()
+            assertFalse(NotificationScheduler.isOccurrenceMarked(syncedRecordSnapshots.last(), s1.id, dateKey))
+
+            // Full-day cancel -> both s1 and s2 cancelled in notifications & records
+            val daySessions = vm.uiState.value.dailyStateFor(day).sessions
+            vm.markDayCancelled(ttId, daySessions, day)
+            advanceUntilIdle()
+            assertEquals(listOf(s1.id, s2.id) to dateKey, cancelledNotifications.last())
+            assertTrue(
+                NotificationScheduler.computeScheduledTriggers(
+                    activeTimetable = vm.uiState.value.activeTimetable,
+                    records = syncedRecordSnapshots.last(),
+                    settings = settings,
+                    holidays = emptyList(),
+                    horizonDays = 1,
+                    now = now,
+                ).isEmpty(),
+            )
         }
 }

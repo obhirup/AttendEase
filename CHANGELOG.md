@@ -5,6 +5,23 @@ All notable changes to AttendEase are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.8-beta] - 2026-12-08
+
+### Added
+- **Multi-Timetable Viewing (`Single` / `Selected` / `All`):** View and aggregate one, several, or all active timetables simultaneously across Daily Attendance, Timetable (List & Calendar), Dashboard, Activity Heatmap, and History, with target timetable routing when adding classes.
+- **Timetable Schedule Bounds:** Optional duration modes (`Ongoing`, `Specific Month`, `Date Range`, and `Fixed Class Count`) with automatic holiday and cancellation rollover and live computed end dates.
+- **Per-Timetable Minimum & Goal Targets:** Configure custom minimum and goal attendance percentages per timetable in Create/Edit Timetable and **Settings -> Attendance -> Criteria & Goals**, with weighted multi-timetable target calculation.
+- **Timetable Color Coding:** Choose `Default` or 8 theme-tuned timetable colors applied to class, subject, and history icons, with automatic monochrome indicator pill fallback in Focus Monochrome Mode.
+- **Per-Subject Attendance Exclusion:** Added `"Exclude from Attendance"` in **Subjects & Teachers** (`Excluded` badge) to omit specific subjects from Dashboard, Subject Breakdown, predictor, and Activity Heatmap calculations while keeping them visible in Timetable and Daily Attendance.
+- **Smart Reminder Suppression:** Skips reminders for already-marked classes (`Present`, `Absent`, `Late`, `Cancelled`), auto-dismisses delivered notifications when marked in-app, and respects timetable schedule bounds.
+
+### Changed
+- Streamlined Daily Attendance class cards to a uniform-height 2-button `Present` / `Absent` layout with an inline cancelled icon indicator.
+- Cleaned up `LogEditDialog` with a symmetrical 2x2 status grid (`Present`, `Absent`, `Cancelled`, `Unmarked`), simplified header metadata, and `"Note"` input.
+- Compacted `Manage Timetables` and `Edit Timetable` dialogs with inset section cards, a single-row color swatch picker, and consistent native dropdown styling across the app.
+- Added semantic faint borders on Dashboard **Overall Attendance** stat tiles and goal-meeting **Subject Breakdown** cards, darkened Activity Heatmap holiday squares, and solid black cancelled-only squares.
+- Regrouped **Criteria & Goals** (targets in the primary card, behavior toggles below) and converted **Configure Weekly Off Days** into a multi-select dropdown.
+
 ## [0.3.7-beta] - 2026-12-01
 
 ### Added

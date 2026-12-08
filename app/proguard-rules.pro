@@ -37,4 +37,5 @@
 -keep enum com.obhirup.attendease.data.model.AccentColor { *; }
 -keep enum com.obhirup.attendease.data.model.AttendanceStatus { *; }
 -keep enum com.obhirup.attendease.data.model.AbsenceReason { *; }
+-keep enum com.obhirup.attendease.data.model.TimetableScheduleMode { *; }
 -keep enum com.obhirup.attendease.notifications.ReminderType { *; }

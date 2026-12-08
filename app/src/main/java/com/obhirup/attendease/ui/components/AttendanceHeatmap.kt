@@ -168,6 +168,7 @@ fun AttendanceHeatmap(
     holidays: List<Holiday> = emptyList(),
     cancelledRecords: List<AttendanceRecord> = emptyList(),
     timetables: List<Timetable> = emptyList(),
+    subjects: List<com.obhirup.attendease.data.model.Subject> = emptyList(),
     onDateSelected: ((LocalDate?) -> Unit)? = null,
 ) {
     val palette = LocalAppPalette.current
@@ -189,6 +190,7 @@ fun AttendanceHeatmap(
         holidays,
         cancelledRecords,
         timetables,
+        subjects,
     ) {
         AttendanceCalculator.buildYearHeatmapGrid(
             year = yearState.year,
@@ -199,6 +201,7 @@ fun AttendanceHeatmap(
             holidays = holidays,
             cancelledRecords = cancelledRecords,
             timetables = timetables,
+            subjects = subjects,
         )
     }
 
@@ -273,7 +276,11 @@ fun AttendanceHeatmap(
             )
             HeatmapLegendChip(color = palette.late, label = "Mixed")
             HeatmapLegendChip(color = palette.present, label = "Present")
-            HeatmapLegendChip(color = palette.accent, label = "Holiday")
+            HeatmapLegendChip(
+                color = palette.heatmapHoliday,
+                borderColor = palette.heatmapHolidayBorder,
+                label = "Holiday",
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -345,6 +352,7 @@ fun AttendanceHeatmap(
                         holidays,
                         cancelledRecords,
                         timetables,
+                        subjects,
                     ) {
                         AttendanceCalculator.buildYearHeatmapGrid(
                             year = targetYear,
@@ -355,6 +363,7 @@ fun AttendanceHeatmap(
                             holidays = holidays,
                             cancelledRecords = cancelledRecords,
                             timetables = timetables,
+                            subjects = subjects,
                         )
                     }
                 }
@@ -612,7 +621,7 @@ fun AttendanceHeatmap(
                 val rightColor = when {
                     isCancelledDayGranted -> palette.present
                     hasLogs -> palette.accent
-                    holidayLabel != null -> palette.accent
+                    holidayLabel != null -> palette.textSecondary
                     hasOnlyCancelled -> palette.textSecondary
                     else -> palette.textMuted
                 }
@@ -659,7 +668,7 @@ fun AttendanceHeatmap(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
-                        color = palette.accent,
+                        color = palette.textSecondary,
                     )
                 }
             }
@@ -801,8 +810,11 @@ private fun heatmapCellFillColor(
         }
         return lerp(palette.absent, palette.late, (ratio * 1.6f).coerceIn(0.45f, 1f))
     }
+    if (summary?.hasOnlyCancelled == true) {
+        return palette.heatmapCancelled
+    }
     if (cell.isHoliday) {
-        return palette.accent
+        return palette.heatmapHoliday
     }
     return emptyBg
 }
@@ -813,9 +825,10 @@ private fun heatmapCellBorderColor(
     palette: AppPalette,
 ): Color {
     val summary = cell.summary
-    val isThemeHolidayCell = cell.isHoliday && (summary == null || summary.totalEffectiveActivity == 0)
+    val isDarkSquare = (summary?.hasOnlyCancelled == true) ||
+        (cell.isHoliday && (summary == null || summary.totalEffectiveActivity == 0))
     if (isSelected) {
-        return if (isThemeHolidayCell) palette.textPrimary else palette.accent
+        return if (isDarkSquare) palette.textPrimary else palette.accent
     }
     if (summary != null && summary.totalEffectiveActivity > 0) {
         val presentPlusGranted = summary.presentCount + summary.grantedCancelledCount
@@ -827,11 +840,11 @@ private fun heatmapCellBorderColor(
         }
         return palette.late.copy(alpha = if (palette.isDark) 0.75f else 0.65f)
     }
-    if (cell.isHoliday) {
-        return palette.accent
-    }
     if (summary?.hasOnlyCancelled == true) {
-        return palette.textMuted.copy(alpha = 0.55f)
+        return palette.heatmapCancelledBorder
+    }
+    if (cell.isHoliday) {
+        return palette.heatmapHolidayBorder
     }
     if (cell.isFuture) {
         return palette.border.copy(alpha = 0.55f)
@@ -843,14 +856,23 @@ private fun heatmapCellBorderColor(
 private fun HeatmapLegendChip(
     color: Color,
     label: String,
+    borderColor: Color? = null,
 ) {
     val palette = LocalAppPalette.current
+    val chipShape = RoundedCornerShape(2.5.dp)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
                 .size(9.dp)
-                .clip(RoundedCornerShape(2.5.dp))
-                .background(color),
+                .clip(chipShape)
+                .background(color)
+                .then(
+                    if (borderColor != null) {
+                        Modifier.border(0.75.dp, borderColor, chipShape)
+                    } else {
+                        Modifier
+                    },
+                ),
         )
         Spacer(modifier = Modifier.width(3.dp))
         Text(

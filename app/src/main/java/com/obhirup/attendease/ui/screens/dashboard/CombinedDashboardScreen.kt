@@ -31,9 +31,7 @@ import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.HighlightOff
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MilitaryTech
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,17 +41,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import com.obhirup.attendease.ui.components.AppDropdownMenu
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,14 +54,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.obhirup.attendease.data.model.Subject
+import com.obhirup.attendease.data.model.Timetable
 import com.obhirup.attendease.domain.AttendanceStatsSummary
 import com.obhirup.attendease.domain.SubjectAttendanceStats
+import com.obhirup.attendease.domain.resolveEffectiveGoal
 import com.obhirup.attendease.ui.components.AppCard
 import com.obhirup.attendease.ui.components.AttendanceHeatmap
 import com.obhirup.attendease.ui.components.AttendanceProgressRing
 import com.obhirup.attendease.ui.components.CatalogIcons
 import com.obhirup.attendease.ui.components.GradientAppBar
+import com.obhirup.attendease.ui.components.MultiTimetableSelector
 import com.obhirup.attendease.ui.components.SubjectAvatar
+import com.obhirup.attendease.ui.components.TimetableIndicatorBadge
 import com.obhirup.attendease.ui.state.AttendEaseUiState
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import java.util.Locale
@@ -78,21 +75,25 @@ fun CombinedDashboardScreen(
     uiState: AttendEaseUiState,
     onReportVerticalOverflow: (Boolean) -> Unit,
     onOpenHistory: () -> Unit,
+    onSelectSingleTimetable: (String) -> Unit = {},
+    onToggleSelectedTimetable: (String) -> Unit = {},
+    onToggleViewAllTimetables: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalAppPalette.current
-    val density = LocalDensity.current
-    var selectedTimetableFilterId by remember { mutableStateOf<String?>(null) }
-    var dropdownExpanded by remember { mutableStateOf(false) }
-    var dropdownAnchorWidth by remember { mutableStateOf(0.dp) }
 
-    val dashboard = remember(uiState, selectedTimetableFilterId) {
-        uiState.dashboardStateFor(requestedFilterId = selectedTimetableFilterId)
+    val dashboard = remember(uiState) {
+        uiState.dashboardStateFor()
     }
     val stats = dashboard.stats
     val settings = uiState.settings
     val usePoints = settings.usePointsSystem
     val allTimetables = uiState.store.timetables
+    val activeTimetables = uiState.activeTimetables
+    val selectedTimetables = uiState.selectedTimetables
+    val timetablesById = remember(allTimetables) {
+        allTimetables.associateBy { it.id }
+    }
     val subjectsByNormalizedName = remember(uiState.store.subjects) {
         uiState.store.subjects.associateBy { it.name.trim().lowercase(Locale.ROOT) }
     }
@@ -103,7 +104,7 @@ fun CombinedDashboardScreen(
         canScroll,
         stats.subjectBreakdown.size,
         settings.showAttendanceHeatmap,
-        dashboard.selectedFilterId,
+        uiState.selectedTimetableIdsResolved,
     ) {
         onReportVerticalOverflow(canScroll)
     }
@@ -116,14 +117,6 @@ fun CombinedDashboardScreen(
         "${formatWholeOrOneDecimal(stats.totalAttendedPoints)} / ${stats.effectiveTotalClasses}"
     }
     val ringUnitText = if (usePoints) "pts" else "classes"
-
-    val selectedDropdownLabel = when {
-        dashboard.selectedFilterId == AttendEaseUiState.FILTER_ALL_TIMETABLES -> "All Timetables (Combined)"
-        else -> {
-            val tt = allTimetables.firstOrNull { it.id == dashboard.selectedFilterId }
-            if (tt != null) "${tt.name}${if (tt.isArchived) " (Archived)" else ""}" else "All Timetables"
-        }
-    }
 
     Column(
         modifier = modifier
@@ -150,97 +143,20 @@ fun CombinedDashboardScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Timetable Selector Dropdown
-            if (allTimetables.isNotEmpty()) {
+            if (activeTimetables.isNotEmpty()) {
                 item(key = "timetable_selector", contentType = "selector") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onSizeChanged { size ->
-                                dropdownAnchorWidth = with(density) { size.width.toDp() }
-                            },
-                    ) {
-                        val pillShape = RoundedCornerShape(22.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(pillShape)
-                                .background(palette.surface, pillShape)
-                                .border(1.dp, palette.border, pillShape)
-                                .clickable { dropdownExpanded = true }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = selectedDropdownLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = palette.textPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Select Timetable",
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        AppDropdownMenu(
-                            expanded = dropdownExpanded,
-                            onDismissRequest = { dropdownExpanded = false },
-                            anchorWidth = dropdownAnchorWidth.takeIf { it > 0.dp },
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            if (allTimetables.size > 1) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "All Timetables (Combined)",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontWeight = if (dashboard.selectedFilterId == AttendEaseUiState.FILTER_ALL_TIMETABLES) {
-                                                FontWeight.Bold
-                                            } else {
-                                                FontWeight.Normal
-                                            },
-                                            color = if (dashboard.selectedFilterId == AttendEaseUiState.FILTER_ALL_TIMETABLES) {
-                                                palette.accent
-                                            } else {
-                                                palette.textPrimary
-                                            },
-                                        )
-                                    },
-                                    onClick = {
-                                        dropdownExpanded = false
-                                        selectedTimetableFilterId = AttendEaseUiState.FILTER_ALL_TIMETABLES
-                                    },
-                                )
-                            }
-                            allTimetables.forEach { tt ->
-                                val isSel = dashboard.selectedFilterId == tt.id
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "${tt.name}${if (tt.isArchived) " (Archived)" else ""}",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSel) palette.accent else palette.textPrimary,
-                                        )
-                                    },
-                                    onClick = {
-                                        dropdownExpanded = false
-                                        selectedTimetableFilterId = tt.id
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    MultiTimetableSelector(
+                        activeTimetables = activeTimetables,
+                        selectedTimetables = selectedTimetables,
+                        viewAllTimetables = settings.viewAllTimetables,
+                        onSelectSingle = onSelectSingleTimetable,
+                        onToggleTimetable = onToggleSelectedTimetable,
+                        onToggleViewAll = onToggleViewAllTimetables,
+                        allTimetablesOrderSource = allTimetables,
+                        cornerRadius = 22.dp,
+                        verticalPadding = 12.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
@@ -248,7 +164,12 @@ fun CombinedDashboardScreen(
             item(key = "overall_card", contentType = "overall_summary") {
                 AppCard(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        bottom = if (stats.totalConductedPoints > 0.0) 12.dp else 16.dp,
+                    ),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -256,7 +177,7 @@ fun CombinedDashboardScreen(
                     ) {
                         AttendanceProgressRing(
                             percentage = stats.overallPercentage,
-                            minimumRequired = settings.minAttendancePercent,
+                            minimumRequired = dashboard.effectiveMinPercent,
                             size = 114.dp,
                             strokeWidth = 9.5.dp,
                             subtitle = ringCountText,
@@ -288,6 +209,7 @@ fun CombinedDashboardScreen(
                                     value = stats.totalConductedClasses.toString(),
                                     icon = Icons.Outlined.Class,
                                     color = palette.textPrimary,
+                                    borderColor = palette.statTileConductedBorder,
                                     modifier = Modifier.weight(1f),
                                 )
                                 CompactStatTile(
@@ -295,6 +217,7 @@ fun CombinedDashboardScreen(
                                     value = stats.totalPresent.toString(),
                                     icon = Icons.Outlined.CheckCircle,
                                     color = palette.present,
+                                    borderColor = palette.statTilePresentBorder,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -308,6 +231,7 @@ fun CombinedDashboardScreen(
                                     value = stats.totalAbsent.toString(),
                                     icon = Icons.Outlined.HighlightOff,
                                     color = palette.absent,
+                                    borderColor = palette.statTileAbsentBorder,
                                     modifier = Modifier.weight(1f),
                                 )
                                 CompactStatTile(
@@ -315,6 +239,7 @@ fun CombinedDashboardScreen(
                                     value = stats.totalCancelled.toString(),
                                     icon = Icons.Outlined.EventBusy,
                                     color = palette.textSecondary,
+                                    borderColor = palette.statTileCancelledBorder,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -340,7 +265,7 @@ fun CombinedDashboardScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         CompactGoalAndBunkRow(
                             stats = stats,
-                            targetGoal = settings.goalAttendancePercent,
+                            targetGoal = dashboard.effectiveGoalPercent,
                             showBunkPredictor = settings.showBunkPredictor,
                         )
                     }
@@ -349,11 +274,7 @@ fun CombinedDashboardScreen(
 
             // 2. Full-Year Activity Heatmap
             if (settings.showAttendanceHeatmap) {
-                val heatmapTimetables = if (dashboard.selectedFilterId == AttendEaseUiState.FILTER_ALL_TIMETABLES) {
-                    allTimetables
-                } else {
-                    allTimetables.filter { it.id == dashboard.selectedFilterId }
-                }
+                val heatmapTimetables = selectedTimetables.ifEmpty { allTimetables }
                 item(key = "activity_heatmap", contentType = "heatmap") {
                     AttendanceHeatmap(
                         records = dashboard.effectiveHeatmapRecords,
@@ -362,6 +283,7 @@ fun CombinedDashboardScreen(
                         holidays = uiState.store.holidays,
                         cancelledRecords = dashboard.cancelledHeatmapRecords,
                         timetables = heatmapTimetables,
+                        subjects = uiState.store.subjects,
                     )
                 }
             }
@@ -410,9 +332,10 @@ fun CombinedDashboardScreen(
                     }
                 }
             } else {
+                val isMultiTimetable = selectedTimetables.size >= 2
                 items(
                     items = stats.subjectBreakdown,
-                    key = { it.subject },
+                    key = { "${it.timetableId}|${it.subject}" },
                     contentType = { "subject_card" },
                 ) { subStat ->
                     val resolvedSubject = subjectsByNormalizedName[subStat.subject.trim().lowercase(Locale.ROOT)]
@@ -421,11 +344,27 @@ fun CombinedDashboardScreen(
                             name = subStat.subject,
                             iconKey = CatalogIcons.ICON_KEY_GENERAL,
                         )
+                    val owningTimetable = timetablesById[subStat.timetableId]
+                    val cardGoalPercent = if (owningTimetable != null) {
+                        resolveEffectiveGoal(owningTimetable, settings.goalAttendancePercent)
+                    } else {
+                        dashboard.effectiveGoalPercent
+                    }
+                    val orderIndex = if (owningTimetable != null) {
+                        allTimetables.indexOfFirst { it.id == owningTimetable.id }
+                    } else {
+                        -1
+                    }
                     SubjectBreakdownCard(
                         stat = subStat,
                         subject = resolvedSubject,
                         usePoints = usePoints,
                         showBunkPredictor = settings.showBunkPredictor,
+                        goalPercent = cardGoalPercent,
+                        showTimetableBadge = isMultiTimetable && owningTimetable != null,
+                        owningTimetable = owningTimetable,
+                        timetableOrderIndex = orderIndex,
+                        useAccentWhenSingleDefault = !isMultiTimetable,
                     )
                 }
             }
@@ -440,6 +379,7 @@ private fun CompactStatTile(
     icon: ImageVector,
     color: Color,
     modifier: Modifier = Modifier,
+    borderColor: Color? = null,
 ) {
     val palette = LocalAppPalette.current
     val shape = RoundedCornerShape(10.dp)
@@ -447,7 +387,7 @@ private fun CompactStatTile(
         modifier = modifier
             .clip(shape)
             .background(palette.surfaceSubtle, shape)
-            .border(1.dp, palette.border, shape)
+            .border(1.dp, borderColor ?: palette.border, shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(
@@ -572,18 +512,6 @@ private fun CompactGoalAndBunkRow(
             trackColor = palette.border,
             strokeCap = StrokeCap.Round,
         )
-
-        if (showBunkPredictor && !stats.isBelowPar && stats.overallSafeSkips != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Bunk predictor: ${stats.overallSafeSkips} safe skip${if (stats.overallSafeSkips == 1) "" else "s"} above minimum",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = palette.textSecondary,
-            )
-        }
     }
 }
 
@@ -593,9 +521,28 @@ private fun SubjectBreakdownCard(
     subject: Subject,
     usePoints: Boolean,
     showBunkPredictor: Boolean,
+    goalPercent: Double,
+    showTimetableBadge: Boolean = false,
+    owningTimetable: Timetable? = null,
+    timetableOrderIndex: Int = -1,
+    useAccentWhenSingleDefault: Boolean = false,
 ) {
     val palette = LocalAppPalette.current
+    val timetableIconColor = owningTimetable?.let { tt ->
+        palette.resolveTimetableColor(
+            timetableId = tt.id,
+            colorKey = tt.colorKey,
+            orderIndex = timetableOrderIndex,
+            useAccentWhenSingleDefault = useAccentWhenSingleDefault,
+        )
+    }
     val isBelow = stat.isBelowPar
+    val isGoalMet = stat.effectiveTotalClasses > 0 && stat.percentage >= goalPercent
+    val cardBorderColor = when {
+        isBelow -> palette.alert.copy(alpha = 0.40f)
+        isGoalMet -> palette.present.copy(alpha = 0.40f)
+        else -> palette.border
+    }
     val ratioText = if (usePoints) {
         "${formatWholeOrOneDecimal(stat.attendedPoints)} / ${formatWholeOrOneDecimal(stat.conductedPoints)} pts"
     } else {
@@ -614,20 +561,25 @@ private fun SubjectBreakdownCard(
     )
     val barColor = when {
         isBelow -> palette.alert
-        stat.percentage >= 85.0 -> palette.present
+        stat.percentage >= goalPercent -> palette.present
         else -> palette.accent
     }
 
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        borderColor = if (isBelow) palette.alert.copy(alpha = 0.40f) else palette.border,
+        borderColor = cardBorderColor,
         contentPadding = PaddingValues(16.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SubjectAvatar(subject = subject, size = 36.dp, cornerRadius = 10.dp)
+            SubjectAvatar(
+                subject = subject,
+                size = 36.dp,
+                cornerRadius = 10.dp,
+                tintColorOverride = timetableIconColor,
+            )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -645,6 +597,14 @@ private fun SubjectBreakdownCard(
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = palette.textSecondary,
                 )
+                if (palette.monochromeMode && showTimetableBadge && owningTimetable != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TimetableIndicatorBadge(
+                        timetableId = owningTimetable.id,
+                        timetableName = owningTimetable.name,
+                        orderIndex = timetableOrderIndex,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(10.dp))
 

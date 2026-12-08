@@ -1,5 +1,6 @@
 package com.obhirup.attendease.ui.screens.routine
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import com.obhirup.attendease.ui.components.AppDropdownMenu
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
 import com.obhirup.attendease.ui.components.SessionTeacherBadge
 import com.obhirup.attendease.ui.components.SessionTimeRoomRow
+import com.obhirup.attendease.ui.components.TimetableIndicatorBadge
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 
 @Composable
@@ -63,6 +65,12 @@ fun ClassSessionCard(
     modifier: Modifier = Modifier,
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
+    showTimetableBadge: Boolean = false,
+    timetableId: String = "",
+    timetableName: String = "",
+    timetableColorKey: String? = null,
+    timetableOrderIndex: Int = -1,
+    useAccentWhenSingleDefault: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onToggleSelect: (() -> Unit)? = onLongClick,
 ) {
@@ -70,6 +78,17 @@ fun ClassSessionCard(
     val haptics = LocalHapticFeedback.current
     val subjectName = resolvedSubject?.name ?: session.subject
     var menuExpanded by remember { mutableStateOf(false) }
+    val timetableIconColor = if (timetableId.isNotBlank()) {
+        palette.resolveTimetableColor(
+            timetableId = timetableId,
+            colorKey = timetableColorKey,
+            orderIndex = timetableOrderIndex,
+            useAccentWhenSingleDefault = useAccentWhenSingleDefault,
+        )
+    } else {
+        null
+    }
+    val showMonochromeBadge = palette.monochromeMode && showTimetableBadge && timetableName.isNotBlank()
 
     LaunchedEffect(isSelectionMode) {
         if (isSelectionMode) {
@@ -109,6 +128,7 @@ fun ClassSessionCard(
                 session = session,
                 resolvedSubject = resolvedSubject,
                 size = 40.dp,
+                tintColorOverride = timetableIconColor,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -124,22 +144,36 @@ fun ClassSessionCard(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 SessionTimeRoomRow(session = session)
-                if (usePointsSystem) {
+                if (usePointsSystem || showMonochromeBadge) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(palette.accent.copy(alpha = 0.12f))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = formatPointsBadgeText(session.defaultPoints),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.accent,
-                        )
+                        if (usePointsSystem) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.accent.copy(alpha = 0.12f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = formatPointsBadgeText(session.defaultPoints),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = palette.accent,
+                                )
+                            }
+                        }
+                        if (showMonochromeBadge) {
+                            TimetableIndicatorBadge(
+                                timetableId = timetableId,
+                                timetableName = timetableName,
+                                orderIndex = timetableOrderIndex,
+                            )
+                        }
                     }
                 }
             }

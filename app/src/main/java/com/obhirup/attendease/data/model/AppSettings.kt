@@ -51,6 +51,8 @@ data class AppSettings(
     val disableTranslucency: Boolean = false,
     val monochromeMode: Boolean = false,
     val activeTimetableId: String? = null,
+    val selectedTimetableIds: Set<String> = emptySet(),
+    val viewAllTimetables: Boolean = false,
     val defaultClassDurationMinutes: Int = DEFAULT_CLASS_DURATION_MINUTES,
 ) {
     val amoledMode: Boolean
@@ -117,6 +119,11 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
             } else {
                 put("activeTimetableId", JsonNull)
             }
+            put(
+                "selectedTimetableIds",
+                JsonArray(value.selectedTimetableIds.sorted().map { JsonPrimitive(it) }),
+            )
+            put("viewAllTimetables", value.viewAllTimetables)
             put("defaultClassDurationMinutes", clampClassDurationMinutes(value.defaultClassDurationMinutes))
         }
         jsonEncoder.encodeJsonElement(jsonObj)
@@ -167,6 +174,14 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
         val monochromeMode = obj.boolOrNull("monochromeMode")
             ?: legacyFocusMode
 
+        val selectedTimetableIds = when (val raw = obj["selectedTimetableIds"]) {
+            is JsonArray -> raw.mapNotNull { elementItem ->
+                val prim = elementItem as? JsonPrimitive ?: return@mapNotNull null
+                if (prim.isString) prim.content.takeIf { id -> id.isNotBlank() } else null
+            }.toSet()
+            else -> emptySet()
+        }
+
         return AppSettings(
             themeOption = themeOption,
             accentColor = AccentColor.fromName(accentStr),
@@ -199,6 +214,8 @@ object AppSettingsSerializer : KSerializer<AppSettings> {
             disableTranslucency = disableTranslucency,
             monochromeMode = monochromeMode,
             activeTimetableId = obj.stringOrNull("activeTimetableId"),
+            selectedTimetableIds = selectedTimetableIds,
+            viewAllTimetables = obj.boolOrNull("viewAllTimetables") ?: false,
             defaultClassDurationMinutes = clampClassDurationMinutes(
                 obj.intOrNull("defaultClassDurationMinutes") ?: DEFAULT_CLASS_DURATION_MINUTES,
             ),

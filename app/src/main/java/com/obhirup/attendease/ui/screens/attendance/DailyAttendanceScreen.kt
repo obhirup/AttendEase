@@ -75,7 +75,9 @@ import com.obhirup.attendease.ui.components.HolidayBanner
 import com.obhirup.attendease.ui.components.SessionSubjectAvatar
 import com.obhirup.attendease.ui.components.SessionTeacherBadge
 import com.obhirup.attendease.ui.components.SessionTimeRoomRow
+import com.obhirup.attendease.ui.components.TimetableIndicatorBadge
 import com.obhirup.attendease.ui.state.AttendEaseUiState
+import com.obhirup.attendease.ui.state.DailySessionEntry
 import com.obhirup.attendease.ui.theme.LocalAppPalette
 import com.obhirup.attendease.ui.theme.appSwitchColors
 import java.time.Instant
@@ -101,6 +103,7 @@ fun DailyAttendanceScreen(
     ) -> Unit,
     onDeleteRecord: (String) -> Unit,
     onMarkDayCancelled: (timetableId: String, sessions: List<ClassSession>, date: LocalDate) -> Unit,
+    onMarkDayCancelledAcrossTimetables: (sessionsByTimetable: Map<String, List<ClassSession>>, date: LocalDate) -> Unit = { _, _ -> },
     onUnmarkDayCancelled: (sessions: List<ClassSession>, date: LocalDate) -> Unit,
     onToggleCancelledDayGrant: (LocalDate, Boolean) -> Unit,
     onToggleCancelledClassGrant: (LocalDate, String, Boolean) -> Unit,
@@ -114,7 +117,7 @@ fun DailyAttendanceScreen(
     var selectedDate by remember { mutableStateOf(today) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showHolidayDialog by remember { mutableStateOf(false) }
-    var editingPair by remember { mutableStateOf<Pair<ClassSession, AttendanceRecord>?>(null) }
+    var editingPair by remember { mutableStateOf<DailySessionEntry?>(null) }
 
     val dailyState = remember(uiState, selectedDate) {
         uiState.dailyStateFor(selectedDate)
@@ -360,7 +363,7 @@ fun DailyAttendanceScreen(
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = palette.textMuted,
                             )
-                        } else if (!dailyState.allSessionsCancelled) {
+                        } else if (!dailyState.allSessionsCancelled && dailyState.activeBoundsSessions.isNotEmpty()) {
                             val cancelShape = RoundedCornerShape(10.dp)
                             Row(
                                 modifier = Modifier
@@ -368,11 +371,21 @@ fun DailyAttendanceScreen(
                                     .background(palette.surfaceSubtle, cancelShape)
                                     .border(1.dp, palette.border, cancelShape)
                                     .clickable {
-                                        onMarkDayCancelled(
-                                            dailyState.timetableId,
-                                            dailyState.sessions,
-                                            selectedDate,
-                                        )
+                                        val activeByTt = dailyState.sessionEntries
+                                            .filter { it.isActivelyScheduled }
+                                            .groupBy({ it.timetable.id }, { it.session })
+                                        if (activeByTt.size > 1) {
+                                            onMarkDayCancelledAcrossTimetables(activeByTt, selectedDate)
+                                        } else if (activeByTt.size == 1) {
+                                            val (ttId, ttSessions) = activeByTt.entries.first()
+                                            onMarkDayCancelled(ttId, ttSessions, selectedDate)
+                                        } else {
+                                            onMarkDayCancelled(
+                                                dailyState.timetableId,
+                                                dailyState.activeBoundsSessions,
+                                                selectedDate,
+                                            )
+                                        }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -406,11 +419,14 @@ fun DailyAttendanceScreen(
                 }
 
                 items(
-                    items = dailyState.sessions,
-                    key = { it.id },
+                    items = dailyState.sessionEntries,
+                    key = { "${it.timetable.id}|${it.session.id}" },
                     contentType = { "daily_class_card" },
-                ) { session ->
-                    val record = dailyState.recordsBySessionId[session.id] ?: return@items
+                ) { entry ->
+                    val session = entry.session
+                    val record = entry.record
+                    val owningTimetableId = entry.timetable.id
+                    val timetableOrderIndex = uiState.store.timetables.indexOfFirst { it.id == owningTimetableId }
                     val resolvedSubject = uiState.findSubject(session.subjectId, session.subject)
                     val resolvedTeacher = session.teacherId?.let { uiState.teacherById(it) }
                     val effectiveDisplayStatus = uiState.effectiveStatusForDisplay(record)
@@ -419,22 +435,24 @@ fun DailyAttendanceScreen(
                         session = session,
                         record = record,
                         effectiveDisplayStatus = effectiveDisplayStatus,
-                        isCancelledGranted = AttendanceCalculator.isCancelledRecordGranted(record, uiState.settings),
                         resolvedSubjectName = resolvedSubject?.name ?: session.subject,
                         resolvedSubject = resolvedSubject,
                         resolvedTeacher = resolvedTeacher,
                         usePointsSystem = uiState.settings.usePointsSystem,
-                        onOpenEditor = { editingPair = session to record },
-                        onToggleCancelledClassGrant = { granted ->
-                            onToggleCancelledClassGrant(selectedDate, session.id, granted)
-                        },
+                        showTimetableBadge = dailyState.hasMultipleTimetablesOnDate,
+                        timetableId = owningTimetableId,
+                        timetableName = entry.timetable.name,
+                        timetableColorKey = entry.timetable.colorKey,
+                        timetableOrderIndex = timetableOrderIndex,
+                        useAccentWhenSingleDefault = uiState.selectedTimetables.size <= 1,
+                        onOpenEditor = { editingPair = entry },
                         onQuickMark = { targetStatus ->
                             if (effectiveDisplayStatus == targetStatus) {
                                 if (record.note.isBlank()) {
                                     onDeleteRecord(record.id)
                                 } else {
                                     onSetAttendance(
-                                        dailyState.timetableId,
+                                        owningTimetableId,
                                         session,
                                         selectedDate,
                                         AttendanceStatus.NOT_MARKED,
@@ -446,7 +464,7 @@ fun DailyAttendanceScreen(
                                 }
                             } else {
                                 onSetAttendance(
-                                    dailyState.timetableId,
+                                    owningTimetableId,
                                     session,
                                     selectedDate,
                                     targetStatus,
@@ -506,7 +524,9 @@ fun DailyAttendanceScreen(
         )
     }
 
-    editingPair?.let { (session, record) ->
+    editingPair?.let { entry ->
+        val session = entry.session
+        val record = entry.record
         val inheritedCancelledGrant = uiState.settings.cancelledDayOverrides[record.date]
             ?: uiState.settings.grantAttendanceOnCancelledDays
         LogEditDialog(
@@ -515,6 +535,7 @@ fun DailyAttendanceScreen(
             defaultLateWeight = uiState.settings.lateWeight,
             usePointsSystem = uiState.settings.usePointsSystem,
             inheritedCancelledGrant = inheritedCancelledGrant,
+            isSubjectGrantExcluded = entry.isSubjectGrantExcluded,
             onDismiss = { editingPair = null },
             onDelete = {
                 onDeleteRecord(record.id)
@@ -522,7 +543,7 @@ fun DailyAttendanceScreen(
             },
             onSave = { status, points, lateWeight, note, grantOverride ->
                 onSetAttendance(
-                    dailyState.timetableId,
+                    entry.timetable.id,
                     session,
                     selectedDate,
                     status,
@@ -542,16 +563,32 @@ private fun DailyClassCard(
     session: ClassSession,
     record: AttendanceRecord,
     effectiveDisplayStatus: AttendanceStatus,
-    isCancelledGranted: Boolean,
     resolvedSubjectName: String,
     resolvedSubject: com.obhirup.attendease.data.model.Subject?,
     resolvedTeacher: com.obhirup.attendease.data.model.Teacher?,
     usePointsSystem: Boolean,
+    showTimetableBadge: Boolean = false,
+    timetableId: String = "",
+    timetableName: String = "",
+    timetableColorKey: String? = null,
+    timetableOrderIndex: Int = -1,
+    useAccentWhenSingleDefault: Boolean = false,
     onOpenEditor: () -> Unit,
-    onToggleCancelledClassGrant: (Boolean) -> Unit,
     onQuickMark: (AttendanceStatus) -> Unit,
 ) {
     val palette = LocalAppPalette.current
+    val isCancelled = effectiveDisplayStatus == AttendanceStatus.CANCELLED
+    val showMonochromeBadge = palette.monochromeMode && showTimetableBadge && timetableName.isNotBlank()
+    val timetableIconColor = if (timetableId.isNotBlank()) {
+        palette.resolveTimetableColor(
+            timetableId = timetableId,
+            colorKey = timetableColorKey,
+            orderIndex = timetableOrderIndex,
+            useAccentWhenSingleDefault = useAccentWhenSingleDefault,
+        )
+    } else {
+        null
+    }
 
     AppCard(
         modifier = Modifier.fillMaxWidth(),
@@ -566,48 +603,77 @@ private fun DailyClassCard(
                 session = session,
                 resolvedSubject = resolvedSubject,
                 size = 40.dp,
+                tintColorOverride = timetableIconColor,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = resolvedSubjectName,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    color = palette.textPrimary,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = resolvedSubjectName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isCancelled) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.EventBusy,
+                            contentDescription = "Cancelled",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 SessionTimeRoomRow(session = session, fontSize = 12.sp)
-                if (usePointsSystem) {
+                if (usePointsSystem || showMonochromeBadge) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    val ptsRounded = record.points.toInt()
-                    val pillShape = RoundedCornerShape(12.dp)
                     Row(
-                        modifier = Modifier
-                            .clip(pillShape)
-                            .background(palette.accent.copy(alpha = 0.12f), pillShape)
-                            .clickable(onClick = onOpenEditor)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "$ptsRounded pt${if (ptsRounded > 1) "s" else ""}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = palette.accent,
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(14.dp),
-                        )
+                        if (usePointsSystem) {
+                            val ptsRounded = record.points.toInt()
+                            val pillShape = RoundedCornerShape(12.dp)
+                            Row(
+                                modifier = Modifier
+                                    .clip(pillShape)
+                                    .background(palette.accent.copy(alpha = 0.12f), pillShape)
+                                    .clickable(onClick = onOpenEditor)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "$ptsRounded pt${if (ptsRounded > 1) "s" else ""}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    color = palette.accent,
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        if (showMonochromeBadge) {
+                            TimetableIndicatorBadge(
+                                timetableId = timetableId,
+                                timetableName = timetableName,
+                                orderIndex = timetableOrderIndex,
+                            )
+                        }
                     }
                 }
             }
@@ -634,16 +700,6 @@ private fun DailyClassCard(
                 onClick = { onQuickMark(AttendanceStatus.PRESENT) },
                 modifier = Modifier.weight(1f),
             )
-            if (usePointsSystem) {
-                QuickStatusButton(
-                    label = "Late",
-                    icon = Icons.Rounded.AccessTime,
-                    color = palette.late,
-                    isSelected = effectiveDisplayStatus == AttendanceStatus.LATE,
-                    onClick = { onQuickMark(AttendanceStatus.LATE) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
             QuickStatusButton(
                 label = "Absent",
                 icon = Icons.Outlined.HighlightOff,
@@ -652,99 +708,6 @@ private fun DailyClassCard(
                 onClick = { onQuickMark(AttendanceStatus.ABSENT) },
                 modifier = Modifier.weight(1f),
             )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        val isCancelled = effectiveDisplayStatus == AttendanceStatus.CANCELLED
-        val cancelledShape = RoundedCornerShape(12.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cancelledShape)
-                .background(
-                    color = if (isCancelled) {
-                        palette.textSecondary.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
-                    } else {
-                        palette.surfaceSubtle
-                    },
-                    shape = cancelledShape,
-                )
-                .border(
-                    width = if (isCancelled) 1.5.dp else 1.dp,
-                    color = if (isCancelled) palette.textSecondary else palette.border,
-                    shape = cancelledShape,
-                )
-                .clickable { onQuickMark(AttendanceStatus.CANCELLED) }
-                .padding(vertical = 8.dp, horizontal = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.EventBusy,
-                contentDescription = null,
-                tint = if (isCancelled) palette.textPrimary else palette.textMuted,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = if (isCancelled) "Cancelled" else "Mark Cancelled",
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.sp,
-                    fontWeight = if (isCancelled) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = if (isCancelled) palette.textPrimary else palette.textSecondary,
-            )
-        }
-
-        if (isCancelled) {
-            val grantShape = RoundedCornerShape(12.dp)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(grantShape)
-                    .background(
-                        color = if (isCancelledGranted) {
-                            palette.present.copy(alpha = 0.10f)
-                        } else {
-                            palette.surfaceSubtle
-                        },
-                        shape = grantShape,
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isCancelledGranted) {
-                            palette.present.copy(alpha = 0.40f)
-                        } else {
-                            palette.border
-                        },
-                        shape = grantShape,
-                    )
-                    .clickable { onToggleCancelledClassGrant(!isCancelledGranted) }
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Grant Attendance",
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = if (isCancelledGranted) palette.present else palette.textPrimary,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = isCancelledGranted,
-                    onCheckedChange = onToggleCancelledClassGrant,
-                    colors = appSwitchColors(palette),
-                )
-            }
         }
 
         if (record.note.isNotBlank()) {
@@ -993,26 +956,27 @@ private fun HolidayEditorDialog(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            val grantRowShape = RoundedCornerShape(12.dp)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(grantRowShape)
+                    .background(palette.surfaceSubtle, grantRowShape)
+                    .border(1.dp, palette.border, grantRowShape)
+                    .clickable { grantForHoliday = !grantForHoliday }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Grant attendance for this holiday",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = palette.textPrimary,
-                    )
-                    Text(
-                        text = "Count timetable classes as Present instead of excluding this day",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                        color = palette.textSecondary,
-                    )
-                }
+                Text(
+                    text = "Grant attendance for this holiday",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = palette.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Switch(
                     checked = grantForHoliday,
@@ -1045,7 +1009,7 @@ private fun HolidayEditorDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

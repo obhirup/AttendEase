@@ -5,6 +5,7 @@ import com.obhirup.attendease.data.model.AppSettings
 import com.obhirup.attendease.data.model.AttendanceRecord
 import com.obhirup.attendease.data.model.AttendanceStatus
 import com.obhirup.attendease.data.model.Holiday
+import com.obhirup.attendease.data.model.Subject
 import com.obhirup.attendease.data.model.Timetable
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -34,6 +35,7 @@ data class SubjectAttendanceStats(
     val isBelowGoal: Boolean = false,
     val safeSkipsForGoal: Int? = null,
     val classesNeededForGoal: Int? = null,
+    val timetableId: String = "",
 ) {
     val effectiveTotalClasses: Int
         get() = totalConducted + grantedCancelledClasses
@@ -164,14 +166,76 @@ object AttendanceCalculator {
     private const val EPSILON = 1e-9
 
     /**
+     * Returns true when [record]'s subject is marked as excluded from attendance calculations
+     * via its linked [Subject.id] or normalized subject name.
+     */
+    fun isSubjectExcludedFromAttendance(
+        record: AttendanceRecord,
+        subjects: List<Subject>,
+        timetables: List<Timetable> = emptyList(),
+    ): Boolean {
+        if (subjects.isEmpty()) return false
+        val subjectsById = subjects.associateBy { it.id }
+        val sessionSubjectId = timetables
+            .asSequence()
+            .flatMap { it.sessions.asSequence() }
+            .firstOrNull { it.id == record.classSessionId }
+            ?.subjectId
+        if (!sessionSubjectId.isNullOrEmpty()) {
+            subjectsById[sessionSubjectId]?.let { return it.excludeFromGrantAttendance }
+        }
+        return isSubjectExcludedFromAttendance(
+            subjectId = sessionSubjectId,
+            subjectName = record.subject,
+            subjects = subjects,
+        )
+    }
+
+    /**
+     * Returns true when the subject identified by [subjectId] or [subjectName] is marked as
+     * excluded from attendance calculations.
+     */
+    fun isSubjectExcludedFromAttendance(
+        subjectId: String?,
+        subjectName: String,
+        subjects: List<Subject>,
+    ): Boolean {
+        if (subjects.isEmpty()) return false
+        if (!subjectId.isNullOrEmpty()) {
+            subjects.firstOrNull { it.id == subjectId }?.let { return it.excludeFromGrantAttendance }
+        }
+        val normalizedName = subjectName.trim().lowercase(Locale.ROOT)
+        if (normalizedName.isEmpty()) return false
+        return subjects.any {
+            it.excludeFromGrantAttendance && it.name.trim().lowercase(Locale.ROOT) == normalizedName
+        }
+    }
+
+    /**
+     * Alias retained for existing callers checking Grant Attendance exclusion on a record.
+     */
+    fun isSubjectExcludedFromGrantAttendance(
+        record: AttendanceRecord,
+        subjects: List<Subject>,
+        timetables: List<Timetable> = emptyList(),
+    ): Boolean = isSubjectExcludedFromAttendance(
+        record = record,
+        subjects = subjects,
+        timetables = timetables,
+    )
+
+    /**
      * Unified precedence rule for whether a `CANCELLED` record counts toward effective
-     * attendance credit: per-record override -> per-day override -> global toggle.
+     * attendance credit: subject exclusion -> per-record override -> per-day override -> global toggle.
      */
     fun isCancelledRecordGranted(
         record: AttendanceRecord,
         settings: AppSettings,
+        subjects: List<Subject> = emptyList(),
+        timetables: List<Timetable> = emptyList(),
     ): Boolean {
         if (record.status != AttendanceStatus.CANCELLED) return false
+        if (isSubjectExcludedFromGrantAttendance(record, subjects, timetables)) return false
         return record.grantAttendanceOverride
             ?: settings.cancelledDayOverrides[record.date]
             ?: settings.grantAttendanceOnCancelledDays
@@ -189,11 +253,27 @@ object AttendanceCalculator {
         timetables: List<Timetable> = emptyList(),
         filterTimetableId: String? = null,
         referenceDate: LocalDate = LocalDate.now(),
+        filterTimetableIds: Set<String>? = null,
+        subjects: List<Subject> = emptyList(),
     ): List<AttendanceRecord> {
-        val filtered = if (!filterTimetableId.isNullOrEmpty()) {
-            records.filter { it.timetableId == filterTimetableId || it.timetableId.isEmpty() }
+        val sessionOwnerById = if (filterTimetableIds != null) {
+            buildMap {
+                timetables.forEach { tt ->
+                    tt.sessions.forEach { put(it.id, tt.id) }
+                }
+            }
         } else {
-            records
+            emptyMap()
+        }
+        val filtered = when {
+            !filterTimetableId.isNullOrEmpty() ->
+                records.filter { it.timetableId == filterTimetableId || it.timetableId.isEmpty() }
+            filterTimetableIds != null ->
+                records.filter { rec ->
+                    rec.timetableId in filterTimetableIds ||
+                        (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in filterTimetableIds)
+                }
+            else -> records
         }
 
         val today = referenceDate
@@ -201,6 +281,10 @@ object AttendanceCalculator {
         val countedSessionDates = mutableSetOf<String>()
 
         for (record in filtered) {
+            if (isSubjectExcludedFromAttendance(record, subjects, timetables)) {
+                countedSessionDates.add("${record.classSessionId}|${record.date}")
+                continue
+            }
             if (record.status == AttendanceStatus.CANCELLED) {
                 countedSessionDates.add("${record.classSessionId}|${record.date}")
                 continue
@@ -217,10 +301,10 @@ object AttendanceCalculator {
             countedSessionDates.add("${record.classSessionId}|${record.date}")
         }
 
-        val scopedTimetables = if (!filterTimetableId.isNullOrEmpty()) {
-            timetables.filter { it.id == filterTimetableId }
-        } else {
-            timetables
+        val scopedTimetables = when {
+            !filterTimetableId.isNullOrEmpty() -> timetables.filter { it.id == filterTimetableId }
+            filterTimetableIds != null -> timetables.filter { it.id in filterTimetableIds }
+            else -> timetables
         }
 
         for (tt in scopedTimetables) {
@@ -270,6 +354,9 @@ object AttendanceCalculator {
                     if (session.dayOfWeek != weekday) continue
                     val key = "${session.id}|$dateStr"
                     if (!countedSessionDates.add(key)) continue
+                    if (isSubjectExcludedFromAttendance(session.subjectId, session.subject, subjects)) {
+                        continue
+                    }
 
                     conducted.add(
                         AttendanceRecord(
@@ -303,6 +390,10 @@ object AttendanceCalculator {
         timetables: List<Timetable> = emptyList(),
         filterTimetableId: String? = null,
         referenceDate: LocalDate = LocalDate.now(),
+        effectiveMinPercent: Double? = null,
+        effectiveGoalPercent: Double? = null,
+        filterTimetableIds: Set<String>? = null,
+        subjects: List<Subject> = emptyList(),
     ): AttendanceStatsSummary {
         val conducted = getEffectiveConductedRecords(
             records = records,
@@ -311,6 +402,8 @@ object AttendanceCalculator {
             timetables = timetables,
             filterTimetableId = filterTimetableId,
             referenceDate = referenceDate,
+            filterTimetableIds = filterTimetableIds,
+            subjects = subjects,
         )
 
         val usePoints = settings.usePointsSystem
@@ -320,7 +413,20 @@ object AttendanceCalculator {
         var totalLate = 0
         var totalAbsent = 0
 
-        val bySubject = linkedMapOf<String, MutableList<AttendanceRecord>>()
+        val sessionOwnerById = buildMap {
+            timetables.forEach { tt ->
+                tt.sessions.forEach { put(it.id, tt.id) }
+            }
+        }
+        fun resolveRecordTimetableId(record: AttendanceRecord): String {
+            if (!filterTimetableId.isNullOrEmpty()) return filterTimetableId
+            return record.timetableId.ifEmpty { sessionOwnerById[record.classSessionId].orEmpty() }
+        }
+
+        val scopeMultiTimetable = filterTimetableId.isNullOrEmpty() &&
+            ((filterTimetableIds?.size ?: timetables.size) > 1)
+
+        val bySubjectKey = linkedMapOf<Pair<String, String>, MutableList<AttendanceRecord>>()
 
         for (record in conducted) {
             conductedAttendedPoints += effectiveEarnedPoints(record, usePoints)
@@ -338,16 +444,30 @@ object AttendanceCalculator {
                 totalAbsent++
             }
 
-            bySubject.getOrPut(record.subject.trim()) { mutableListOf() }.add(record)
+            val groupTtId = if (scopeMultiTimetable) resolveRecordTimetableId(record) else ""
+            bySubjectKey.getOrPut(groupTtId to record.subject.trim()) { mutableListOf() }.add(record)
         }
 
         val scopedCancelled = records.filter { rec ->
             rec.status == AttendanceStatus.CANCELLED &&
-                (filterTimetableId.isNullOrEmpty() || rec.timetableId == filterTimetableId || rec.timetableId.isEmpty())
+                !isSubjectExcludedFromAttendance(rec, subjects, timetables) &&
+                when {
+                    !filterTimetableId.isNullOrEmpty() ->
+                        rec.timetableId == filterTimetableId || rec.timetableId.isEmpty()
+                    filterTimetableIds != null ->
+                        rec.timetableId in filterTimetableIds ||
+                            (rec.timetableId.isEmpty() && sessionOwnerById[rec.classSessionId] in filterTimetableIds)
+                    else -> true
+                }
         }
-        val cancelledBySubject = scopedCancelled.groupBy { it.subject.trim() }
+        val cancelledBySubjectKey = scopedCancelled.groupBy { rec ->
+            val groupTtId = if (scopeMultiTimetable) resolveRecordTimetableId(rec) else ""
+            groupTtId to rec.subject.trim()
+        }
 
-        val grantedCancelledRecords = scopedCancelled.filter { isCancelledRecordGranted(it, settings) }
+        val grantedCancelledRecords = scopedCancelled.filter {
+            isCancelledRecordGranted(it, settings, subjects, timetables)
+        }
         val grantedCancelledClasses = grantedCancelledRecords.size
         val grantedCancelledPoints = grantedCancelledRecords.sumOf { rec ->
             if (usePoints) rec.points else 1.0
@@ -362,31 +482,62 @@ object AttendanceCalculator {
             100.0
         }
 
+        val scopedSingleTimetable = if (!filterTimetableId.isNullOrEmpty()) {
+            timetables.firstOrNull { it.id == filterTimetableId }
+        } else {
+            null
+        }
+        val resolvedMinPercent = effectiveMinPercent
+            ?: resolveEffectiveMin(scopedSingleTimetable, settings.minAttendancePercent)
+        val resolvedGoalPercent = effectiveGoalPercent
+            ?: resolveEffectiveGoal(scopedSingleTimetable, settings.goalAttendancePercent)
+
         val minPred = computeThresholdPrediction(
             attended = effectiveAttendedPoints,
             conducted = effectiveTotalPoints,
             percentage = overallPct,
-            thresholdPercent = settings.minAttendancePercent,
+            thresholdPercent = resolvedMinPercent,
         )
         val goalPred = computeThresholdPrediction(
             attended = effectiveAttendedPoints,
             conducted = effectiveTotalPoints,
             percentage = overallPct,
-            thresholdPercent = settings.goalAttendancePercent,
+            thresholdPercent = resolvedGoalPercent,
         )
 
-        val grantedSubjects = grantedCancelledRecords.map { it.subject.trim() }.toSet()
-        val breakdownSubjects = (bySubject.keys + grantedSubjects).sorted()
+        val grantedKeys = grantedCancelledRecords.map { rec ->
+            val groupTtId = if (scopeMultiTimetable) resolveRecordTimetableId(rec) else ""
+            groupTtId to rec.subject.trim()
+        }.toSet()
+        val breakdownKeys = (bySubjectKey.keys + grantedKeys).sortedWith(
+            compareBy<Pair<String, String>> { it.second }.thenBy { it.first },
+        )
 
-        val subjectStats = breakdownSubjects.map { subject ->
+        val timetablesById = timetables.associateBy { it.id }
+        val subjectStats = breakdownKeys.map { key ->
+            val (ttId, subject) = key
+            val owningTt = if (scopeMultiTimetable) timetablesById[ttId] else scopedSingleTimetable
+            val cardMinPercent = if (scopeMultiTimetable && owningTt != null) {
+                resolveEffectiveMin(owningTt, settings.minAttendancePercent)
+            } else {
+                resolvedMinPercent
+            }
+            val cardGoalPercent = if (scopeMultiTimetable && owningTt != null) {
+                resolveEffectiveGoal(owningTt, settings.goalAttendancePercent)
+            } else {
+                resolvedGoalPercent
+            }
             buildSubjectStats(
                 subject = subject,
-                subRecords = bySubject[subject].orEmpty(),
-                subCancelledRecords = cancelledBySubject[subject].orEmpty(),
+                subRecords = bySubjectKey[key].orEmpty(),
+                subCancelledRecords = cancelledBySubjectKey[key].orEmpty(),
                 settings = settings,
                 usePoints = usePoints,
-                minPercent = settings.minAttendancePercent,
-                goalPercent = settings.goalAttendancePercent,
+                minPercent = cardMinPercent,
+                goalPercent = cardGoalPercent,
+                timetableId = if (scopeMultiTimetable) ttId else filterTimetableId.orEmpty(),
+                subjects = subjects,
+                timetables = timetables,
             )
         }
 
@@ -484,6 +635,7 @@ object AttendanceCalculator {
         timetables: List<Timetable> = emptyList(),
         filterTimetableId: String? = null,
         referenceDate: LocalDate = LocalDate.now(),
+        subjects: List<Subject> = emptyList(),
     ): Map<String, HeatmapDaySummary> {
         val effective = getEffectiveConductedRecords(
             records = records,
@@ -492,6 +644,7 @@ object AttendanceCalculator {
             timetables = timetables,
             filterTimetableId = filterTimetableId,
             referenceDate = referenceDate,
+            subjects = subjects,
         )
         return buildHeatmapDailySummaries(effective, usePointsSystem = settings.usePointsSystem)
     }
@@ -508,6 +661,7 @@ object AttendanceCalculator {
         holidays: List<Holiday> = emptyList(),
         cancelledRecords: List<AttendanceRecord> = emptyList(),
         timetables: List<Timetable> = emptyList(),
+        subjects: List<Subject> = emptyList(),
     ): HeatmapGrid {
         require(weekCount > 0) { "weekCount must be positive" }
         val endWeekMonday = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -525,6 +679,7 @@ object AttendanceCalculator {
             holidays = holidays,
             cancelledRecords = cancelledRecords,
             timetables = timetables,
+            subjects = subjects,
         )
     }
 
@@ -541,6 +696,7 @@ object AttendanceCalculator {
         holidays: List<Holiday> = emptyList(),
         cancelledRecords: List<AttendanceRecord> = emptyList(),
         timetables: List<Timetable> = emptyList(),
+        subjects: List<Subject> = emptyList(),
     ): HeatmapGrid {
         val jan1 = LocalDate.of(year, 1, 1)
         val dec31 = LocalDate.of(year, 12, 31)
@@ -566,6 +722,7 @@ object AttendanceCalculator {
             holidays = holidays,
             cancelledRecords = cancelledRecords,
             timetables = timetables,
+            subjects = subjects,
         )
     }
 
@@ -582,11 +739,20 @@ object AttendanceCalculator {
         holidays: List<Holiday>,
         cancelledRecords: List<AttendanceRecord>,
         timetables: List<Timetable>,
+        subjects: List<Subject> = emptyList(),
     ): HeatmapGrid {
-        val baseSummaries = buildHeatmapDailySummaries(records, usePointsSystem)
-        val combinedCancelled = (records + cancelledRecords)
+        val includedRecords = if (subjects.isEmpty()) {
+            records
+        } else {
+            records.filterNot { isSubjectExcludedFromAttendance(it, subjects, timetables) }
+        }
+        val baseSummaries = buildHeatmapDailySummaries(includedRecords, usePointsSystem)
+        val combinedCancelled = (includedRecords + cancelledRecords)
             .asSequence()
-            .filter { it.status == AttendanceStatus.CANCELLED }
+            .filter {
+                it.status == AttendanceStatus.CANCELLED &&
+                    !isSubjectExcludedFromAttendance(it, subjects, timetables)
+            }
             .distinctBy { "${it.id}|${it.classSessionId}|${it.date}" }
             .toList()
         val cancelledByDateMap = combinedCancelled.groupBy { it.date }
@@ -611,7 +777,7 @@ object AttendanceCalculator {
                     val rawCancelledCount = cancelledOnDate.size
                     val existing = baseSummaries[key]
                     val grantedCancelled = if (settings != null && cancelledOnDate.isNotEmpty()) {
-                        cancelledOnDate.filter { isCancelledRecordGranted(it, settings) }
+                        cancelledOnDate.filter { isCancelledRecordGranted(it, settings, subjects, timetables) }
                     } else {
                         emptyList()
                     }
@@ -696,6 +862,9 @@ object AttendanceCalculator {
         usePoints: Boolean,
         minPercent: Double,
         goalPercent: Double,
+        timetableId: String = "",
+        subjects: List<Subject> = emptyList(),
+        timetables: List<Timetable> = emptyList(),
     ): SubjectAttendanceStats {
         var subAttended = 0.0
         var subConducted = 0.0
@@ -720,7 +889,9 @@ object AttendanceCalculator {
             }
         }
 
-        val grantedCancelled = subCancelledRecords.filter { isCancelledRecordGranted(it, settings) }
+        val grantedCancelled = subCancelledRecords.filter {
+            isCancelledRecordGranted(it, settings, subjects, timetables)
+        }
         val grantedClasses = grantedCancelled.size
         val grantedPoints = grantedCancelled.sumOf { rec -> if (usePoints) rec.points else 1.0 }
         val effectiveAttended = subAttended + grantedPoints
@@ -748,6 +919,7 @@ object AttendanceCalculator {
             isBelowGoal = goalPred.isBelow,
             safeSkipsForGoal = goalPred.safeSkips,
             classesNeededForGoal = goalPred.classesNeeded,
+            timetableId = timetableId,
         )
     }
 
